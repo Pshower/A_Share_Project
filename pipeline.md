@@ -2,8 +2,9 @@
 
 本文件描述**当前分支（`execution`）**的实际结构。PPO 训练、交易环境、实验工作台这些已关闭的
 研究线在 2026-11-14 从本分支移除，代码与历史完整保留在 `research/supply-pressure`。
-结论与判断不在本文件，在 [`doc/implementation_plan.md`](doc/implementation_plan.md) 与
-[`doc/README.md`](doc/README.md) 的索引里。
+结论与判断不在本文件：一页版见 [`doc/conclusions_20261128.md`](doc/conclusions_20261128.md)，逐日记录在
+[`doc/implementation_plan.md`](doc/implementation_plan.md)，索引在 [`doc/README.md`](doc/README.md)。
+仓库首页 [`README.md`](README.md) 给出一页现状与核心模块边界。
 
 ## 1. 这个仓库现在做什么
 
