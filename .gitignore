@@ -26,3 +26,6 @@ reports/runs/
 data/online/
 web/node_modules/
 web/dist/
+
+# 固定任务的运行日志（ops/run_job.ps1）
+logs/jobs/

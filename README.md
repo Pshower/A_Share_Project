@@ -9,21 +9,23 @@
 
 ## 现状（2026-11-28）
 
-> **⚠ 自动任务自 2026-11-20 后没有再运行。** 最后一次 `daily_ops` 记录是 `reports/runs/daily_ops/2026-11-20.json`，
-> E1 影子与四本分册最后一行都是 11-20，仓库内最后一次自动写入是 11-21（周六）资金流归档。
-> 11-23 ~ 11-27 五个交易日没有任何记录。任务不在 Windows 任务计划程序里（`Get-ScheduledTask` 无相关项），
-> 而是外部代理调度器里的 `schedule-…` 条目（如 `schedule-2a25684d` 20:00 S2），需要在那个调度器里确认。
-> E1 影子主书的第一期判读约在 **2026-12-08**（入场后第 20 个交易日），断档会直接影响它。
+> **调度已改为 Windows 任务计划程序的固定命令，模型不再触发任何写账本的任务**（`ops/register_tasks.ps1`、`ops/run_job.ps1`）。
+> 起因：原先由外部代理调度器（`schedule-…` 条目）提示模型执行，2026-11-20 之后静默停摆，11-23 ~ 11-27 五个交易日没有任何记录。
+> **原代理调度器里的旧条目须手动停用**，否则会有两个执行者写同一本账。
 
 | 账本 / 任务 | 状态 | 下一个节点 |
 | --- | --- | --- |
-| paper（模型自动落账） | 11-20 净值 962,315.83，回撤 −3.77% | 恢复 21:30 每日链 |
-| live（真实账户，只出建议） | 1,000,000 现金，**未建仓**，0 笔成交 | 由你决定是否建仓；成交手工录入 |
+| paper（模型自动落账） | 11-20 净值 962,315.83，回撤 −3.77% | `AShare-Daily` 交易日 21:30 |
+| live | **不建仓**（用户决定，2026-11-28）；1,000,000 现金，不再每日出建议 | 需要时手动 `daily_ops --accounts live,paper` |
 | backtest | 封口件（`sealed`），只能重跑导出 | — |
-| E1 影子主书 | 20 日一判，11-16 入场 | 约 2026-12-08 第一期判读（链式净值 − 同池等权 > 0，否则关闭） |
-| 四变体 A/B/C/D | 11-18 开账 | ≥60 个交易日，约 2027-02 中旬 |
-| 配置影子 fixed6040 / minvar / cvar | 11-20 收盘开立 | 252 个交易日，约 2027-11 下旬 |
+| E1 影子主书 | 20 日一判，入场 11-13；断档不影响判读 | `AShare-E1Shadow` 交易日 20:00，**2026-12-11 第一期判读**（链式净值 − 同池等权 > 0，否则关闭），任务 12-12 到期 |
+| 四变体 A/B/C/D | **2026-11-28 停止记录**（截止 11-20） | 规则冻结，可按原规则一次性重算（[追记](doc/shadow_variants_20261118.md)） |
+| 配置影子 fixed6040 / minvar / cvar | **2026-11-28 停止记录**（只有开立行） | 同上（[追记](doc/shadow_alloc_20261123.md)） |
+| 备份 | `AShare-Backup` 交易日 22:00 | — |
+| 周六资金流归档 | 2026-11-28 停止 | — |
 | 交易日历 | 数据源只到 2026-12-31 | 年底前需要新日历，否则每日链会 raise |
+
+运行记录：`logs/jobs/<任务>/<日期>.log`；失败时弹 Windows 通知并追加 `logs/jobs/FAILED.txt`；`logs/jobs/history.tsv` 每次运行一行。
 
 ## 核心：个人配置器（11 个模块，边界由测试钉死）
 
@@ -46,10 +48,15 @@
 $py = 'D:\ProgramFiles\Anaconda3\envs\AShareGPU\python.exe'   # PATH 上的 python 是 3.9、无 pandas
 
 & $py -B -m pytest -q -p no:cacheprovider       # 全离线；写真实账本或联网的测试直接失败
-& $py -B -m tools.daily_ops                     # 每日链（21:30），只出信号
+& $py -B -m tools.daily_ops --accounts paper    # 每日链（计划任务 21:30 跑的就是这条），只出信号
 & $py -B -m tools.backup --verify               # 备份核验
 & $py -B -m tools.doc_lint                      # 文档自检
 cd web; npm run build; cd ..; & $py -B -m src.web.serve   # 只读工作台 http://127.0.0.1:8765
+
+# 固定任务：注册 / 查看 / 移除（不需要管理员，按当前用户、登录时运行）
+powershell -NoProfile -ExecutionPolicy Bypass -File ops\register_tasks.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File ops\register_tasks.ps1 -List
+powershell -NoProfile -ExecutionPolicy Bypass -File ops\run_job.ps1 -Job daily   # 手动跑一次
 ```
 
 ## 预期（不要当承诺）
@@ -59,7 +66,7 @@ cd web; npm run build; cd ..; & $py -B -m src.web.serve   # 只读工作台 http
 
 ## 已知问题
 
-1. 自动任务断档（见上）。
+1. 原代理调度器的旧条目须手动停用（见上）。计划任务只在登录时运行；电脑关机或睡眠错过的时点不补跑。
 2. 远端仓库是**公开**的，11-20 的推送把三本执行账与影子账一并公开了（[架构审查](doc/architecture_review_20261120.md) §7 第 5 条）；是否改私有由你决定。
 3. 样本外只剩前向：R 段被 9 月训练消耗，P 段（2026-07 起）已被触碰。
 4. `data/`（约 8 GB）不入 Git，只有不可重算的账本与影子记录在 Git 和每日备份里。

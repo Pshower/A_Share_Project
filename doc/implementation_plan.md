@@ -32,6 +32,16 @@
 
 ## 执行层记录
 
+### 2026-11-28（周六）凌晨：调度改为固定任务；live 不建仓；两组影子停止记录
+
+- **起因**：外部代理调度器（`schedule-…` 条目，提示模型执行命令）在 2026-11-20 之后静默停摆，11-23 ~ 11-27 五个交易日 `daily_ops`、E1 影子、四本分册全部无记录，没有任何告警。Windows 任务计划程序里没有相关任务。
+- **用户决定**：live 账户**不建仓**；账本与影子由固定任务执行，**模型不在写账本的路径上**。
+- **新调度**（`ops/register_tasks.ps1` 注册、`ops/run_job.ps1` 执行，日志 `logs/jobs/`，失败弹通知 + `logs/jobs/FAILED.txt`）：`AShare-E1Shadow` 交易日 20:00（12-12 到期）、`AShare-Daily` 21:30 `daily_ops --accounts paper`、`AShare-Backup` 22:00。错过不补跑。代码未改：live 只是不再出现在计划任务的 `--accounts` 里，`daily_ops` 默认值与 live 闸门测试保持原样。
+- **停止记录**：四本分册（[§7](shadow_variants_20261118.md)）与配置影子三本（[§5](shadow_alloc_20261123.md)），理由与"可按原规则重算、判据不变"写在各自追记；周六资金流归档停止。
+- **E1 判读日更正为 2026-12-11**（入场 11-13 后第 20 个交易日；[影子节奏追记](shadow_cadence_20261114.md)）。断档不影响判读：`interval` 与 `sessions_held` 都由每次全量重下的面板算出。
+- **待用户手动**：停用原代理调度器里的旧条目（20:00 S2、21:30 daily、22:00 备份、周六资金流）。
+- 同分支（`slim/allocator`）前一提交：仓库首页 README、[一页结论](conclusions_20261128.md)、[负面结果报告](negative_results_20261128.md)、[预登记模板](preregistration_template.md)、一行版索引、核心 11 模块边界测试。
+
 ### 2026-11-23（周一）凌晨（三）：用户指令"做 A+B"全清单落地 —— 熔断接线、利率刷新器、三个调度钩子、引擎合并、影子页、试验账本
 
 - **B1 QDII 熔断接进建议路径**（[etf_premium 追记](etf_premium_20261114.md) §7）：`daily_allocation` 在 513500 为加仓且最新可知溢价 ≥ p95 **9.52%**（`PREMIUM_BREAKER`）时给该腿标 `circuit_breaker: "缓建"` 并写入 warnings，数字永远带净值日期——**只标注、不改单**：paper 的自动落账按冻结规则照常执行（模型单永不被执行层覆盖改写），实盘是否缓建由你决定。数据侧 `etf_premium.refresh_cache` 每晚由 `daily_ops` 新步骤 `refresh_premium` 原子写入 `data/online/fund/premium_513500.csv`（拆分日剔除、失败尽力而为、按旧读数及其日期标注）。测试 +8：阈值钉死在研究 p95、买入标记不改成交、低于线不标、卖出日不缓建、无缓存静默、缓存原子写、刷新步骤独立、刷新失败降级为注记。

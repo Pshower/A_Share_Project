@@ -37,9 +37,9 @@
 
 | 文档 | 一句话 |
 | --- | --- |
-| [shadow_cadence_20261114.md](shadow_cadence_20261114.md) | E1 影子改 20 日一判；链式净值 |
-| [shadow_variants_20261118.md](shadow_variants_20261118.md) | A/B/C/D 四本冻结权重分册；≥60 个交易日后才比较 |
-| [shadow_alloc_20261123.md](shadow_alloc_20261123.md) | 配置影子三本（fixed6040 / minvar / cvar）；满 252 个交易日才判 |
+| [shadow_cadence_20261114.md](shadow_cadence_20261114.md) | E1 影子改 20 日一判；链式净值；第一期判读 2026-12-11 |
+| [shadow_variants_20261118.md](shadow_variants_20261118.md) | A/B/C/D 四本冻结权重分册；2026-11-28 停止记录（§7） |
+| [shadow_alloc_20261123.md](shadow_alloc_20261123.md) | 配置影子三本（fixed6040 / minvar / cvar）；2026-11-28 停止记录（§5） |
 
 ## 研究结论（定了方向的数字）
 

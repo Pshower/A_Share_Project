@@ -16,7 +16,7 @@
 | **执行层** | 三本账（live / paper / backtest）、CPPI 目标权重、盘前闸门、每日检查 | `tools/account_ledger.py`、`tools/plan_orders.py`、`tools/plan_backtest.py` |
 | **影子层** | 把 E1 反转规则放到前向面板上逐日记录，只花日历时间、不花样本 | `tools/shadow_run.py`、`tools/forward_panel.py` |
 
-支撑与读数工具不再只有一个：`stats`（Newey-West）、`doc_lint`（文档自检，CI 也跑它）、`backup`（每日备份，**任务仍靠人工**）、`data_health`（原始档案体检，已接入 21:30 链）；`market_leverage` 已按预登记关闭。
+支撑与读数工具不再只有一个：`stats`（Newey-West）、`doc_lint`（文档自检，CI 也跑它）、`backup`（每日备份，22:00 固定任务）、`data_health`（原始档案体检，已接入 21:30 链）；`market_leverage` 已按预登记关闭。
 
 ## 2. 目录
 
@@ -36,7 +36,7 @@
 **每日链（21:30 一条命令）**：`daily_ops`（唯一入口）、`daily_allocation`（12 类资产建议与落账）、`account_ledger`（账本/闸门/报表）、`plan_orders`（CPPI → 整手订单）、`fund_vehicles`（载体与价格缓存）、`asset_panel`（利率与资产曲线）、`trading_calendar`（官方日历）、`data_health`（档案体检，只记 note）。
 **影子层**：`shadow_run`（S2 主记录器）、`shadow_variants`（A/B/C/D 四本冻结权重分册）、`forward_panel`（前向面板）、`e1_rule`（冻结的打分规则）。
 **回测与结论复算**：`plan_backtest`、`unified_plan`、`plan_sensitivity`、`e1_topk`、`survivorship`、`etf_premium`、`feature_audit`、`market_leverage`、`restate_book`、`data_scorecard`、`data_catalog`、`audit_marks`、`mark_when_ready`。
-**支撑**：`stats`（Newey-West）、`archive_fund_flow`（周六归档）、`doc_lint`（文档自检）、`backup`（每日备份，任务仍靠人工）、`opencode_proxy.ps1`。
+**支撑**：`stats`（Newey-West）、`archive_fund_flow`（周六归档）、`doc_lint`（文档自检）、`backup`（每日备份，22:00 固定任务）、`opencode_proxy.ps1`。
 
 ## 3. 执行层的不变量
 
@@ -59,17 +59,24 @@
   （`decision="hold"`）。此前每天重判，实测 105× 年换手，价差会吃掉全部收益——见
   [影子节奏](doc/shadow_cadence_20261114.md)。
 - 账本 `reports/shadow/e1_shadow.jsonl` 只追加，每天一行 `decided` / `stale` / `no_score`。
-- **并行分册（2026-11-18 起）**：同一套选股 / 20 日持有 / 带宽规则、四种**冻结权重**（A 等权对照、B 反转两因子、C 反转+低波、D 随机对照）各记一本，落在 `reports/shadow/variants/`；预登记要求 ≥60 个交易日后才首次比较（约 2027-02 中旬），主账本构造一字未动。
+- **并行分册（2026-11-18 ~ 11-20）**：同一套选股 / 20 日持有 / 带宽规则、四种**冻结权重**（A 等权对照、B 反转两因子、C 反转+低波、D 随机对照）各记一本，落在 `reports/shadow/variants/`。**2026-11-28 起停止每日记录**（live 不建仓、所属信号族已关闭、判据几乎不可能通过），规则冻结、可按原规则一次性重算，见[影子分册](doc/shadow_variants_20261118.md) §7。配置影子三本（`reports/shadow/alloc/`）同日停止，见[配置影子](doc/shadow_alloc_20261123.md) §5。
 - `equal_weight_nav` 是持仓的**等权平均价格**（成分一变就跳），**不是收益**；
   要看收益读记录里的 `interval.return` 复合出的**链式净值**（页面上的"链式净值"）。
 
 ## 5. 每日与每周的自动任务
 
-| 时间 | 任务 | 说明 |
+**2026-11-28 起由 Windows 任务计划程序执行固定命令，不再由模型触发**（`ops/register_tasks.ps1` 注册，
+`ops/run_job.ps1` 执行；日志 `logs/jobs/<任务>/<日期>.log`，失败弹通知并追加 `logs/jobs/FAILED.txt`）。
+原代理调度器里的 `schedule-…` 条目须手动停用，否则会有两个执行者写同一本账。
+
+| 时间 | 任务（计划程序名） | 说明 |
 | --- | --- | --- |
-| 交易日 20:00 | S2 影子记录 + 四本分册 | 先全量重下前向面板，再记主账本与 `tools.shadow_variants --variants=ABCD`（11-18 22:55 进提示词，首条自动记录 11-19） |
-| 交易日 **21:30** | 执行层 + 全资产落账 | **一条命令** `python -B -m tools.daily_ops`：刷新行情 → 两本账 `sync-dividends → mark` → 预检 → 落账 → 曲线；预检全过才写成交，任一步失败整体失败（退出码 2） |
-| 每周六 18:00 | 资金流归档 | 为日后研究积累，暂不分析 |
+| 交易日 20:00 | `AShare-E1Shadow` | 全量重下前向面板 → `tools.shadow_run`。**2026-12-12 到期**（E1 第一期判读日 12-11，见[影子节奏](doc/shadow_cadence_20261114.md)追记） |
+| 交易日 **21:30** | `AShare-Daily` | `python -B -m tools.daily_ops --accounts paper`：刷新行情 → paper `sync-dividends → mark` → 预检 → 落账 → 曲线；任一步失败整体失败（退出码 2）。live 不建仓，不再每日出建议（需要时手动加 `--accounts live,paper`） |
+| 交易日 22:00 | `AShare-Backup` | `tools.backup`，交易日闸门在 `run_job.ps1` 里 |
+| ~~每周六 18:00~~ | ~~资金流归档~~ | 2026-11-28 停止：没有在用的研究 |
+
+错过的时点**不补跑**（`StartWhenAvailable` 关闭）：每日链拒绝用别的交易日价格给今天落账，次日补跑只会得到一条失败。
 
 21:30 这个时点是用实测定的：20:15 时四只 ETF 的当日收盘价还没落地，数据约 20:30 发布。
 原 21:00 的「账户每日检查」已于 2026-11-15 并入这条（避免同一套 CPPI 判断算两遍、以及分红同步与落账脱节）。
