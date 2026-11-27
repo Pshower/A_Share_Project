@@ -1,0 +1,270 @@
+"""Background tasks the workbench can start, and the subprocess entry point that runs them.
+
+Every task declares its parameters up front (``validate``) so a malformed request is refused by
+the API, not discovered half-way through a download.  Every file a task writes goes through
+``paths.writable``.  Network access is explicit: a task only fetches because a person pressed the
+button that queued it.
+
+    python -B -m src.workbench.tasks --job-dir .workbench/jobs/<id>
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import time
+import traceback
+from pathlib import Path
+
+import pandas as pd
+
+from src.data.preprocess import ROOT
+from src.runtime import events
+
+from . import paths
+
+CODE = re.compile(r"^[0-9]{6}$")
+MAX_CODES = 6000
+STOCK_BATCH = 100
+PACE_SECONDS = 0.5
+
+ETF_DAILY = Path("data") / "online" / "etf_daily"
+INDEX_DAILY = Path("data") / "online" / "index_daily"
+UNIVERSE = Path("data") / "online" / "universe"
+
+
+def _codes(params, limit=MAX_CODES):
+    codes = params.get("codes")
+    if not isinstance(codes, list) or not codes or len(codes) > limit:
+        raise ValueError("codes must be a non-empty list of at most %d six-digit codes" % limit)
+    if len(set(codes)) != len(codes) or not all(isinstance(c, str) and CODE.match(c) for c in codes):
+        raise ValueError("codes must be unique six-digit strings")
+    return codes
+
+
+def _date(value, name):
+    try:
+        stamp = pd.Timestamp(value)
+    except (TypeError, ValueError):
+        raise ValueError("%s must be a date (YYYY-MM-DD)" % name) from None
+    if stamp.date() > pd.Timestamp.now().date():
+        raise ValueError("%s is in the future" % name)
+    return str(stamp.date())
+
+
+def _validate_stocks(params):
+    _codes(params)
+    start, end = _date(params.get("start"), "start"), _date(params.get("end"), "end")
+    if start > end:
+        raise ValueError("start must not be after end")
+    bases = params.get("bases")
+    if not isinstance(bases, list) or not bases or not set(bases) <= {"hfq", "unadjusted"} \
+            or len(set(bases)) != len(bases):
+        raise ValueError("bases must be a non-empty subset of ['hfq', 'unadjusted']")
+
+
+def _validate_codes_only(params):
+    _codes(params, limit=2000)
+
+
+def _validate_nothing(params):
+    if params not in ({}, None):
+        raise ValueError("this task takes no parameters")
+
+
+TASKS = {
+    "download_stocks": dict(label="下载 A 股日线", validate=_validate_stocks),
+    "download_etfs": dict(label="下载 ETF 日线", validate=_validate_codes_only),
+    "download_indices": dict(label="下载指数日线", validate=_validate_codes_only),
+    "refresh_universe": dict(label="刷新标的列表（A 股与 ETF）", validate=_validate_nothing),
+    "refresh_catalog": dict(label="重建标的目录", validate=_validate_nothing),
+    "selftest": dict(label="任务队列自检", validate=_validate_nothing),
+}
+
+
+def validate(kind, params):
+    if kind not in TASKS:
+        raise ValueError("unknown task %r; choose one of %s" % (kind, ", ".join(sorted(TASKS))))
+    if not isinstance(params, dict):
+        raise ValueError("params must be an object")
+    TASKS[kind]["validate"](params)
+
+
+def label(kind, params):
+    text = TASKS[kind]["label"]
+    codes = (params or {}).get("codes")
+    if codes:
+        text += "（%d 个：%s%s）" % (len(codes), "、".join(codes[:3]), "…" if len(codes) > 3 else "")
+    return text
+
+
+# ---- task bodies -------------------------------------------------------------------------------
+def say(text):
+    print(text, flush=True)
+
+
+def run_download_stocks(params, root):
+    from src.data import online
+    codes, bases = params["codes"], params["bases"]
+    start, end = params["start"], params["end"]
+    saved = failed = 0
+    snapshots = []
+    batches = [codes[i:i + STOCK_BATCH] for i in range(0, len(codes), STOCK_BATCH)]
+    for number, batch in enumerate(batches, start=1):
+        events.check_cancel()
+        say("批次 %d/%d：%d 只（%s → %s，%s）" % (number, len(batches), len(batch), start, end, "+".join(bases)))
+        events.emit("progress", done=(number - 1) * STOCK_BATCH, total=len(codes), batch=number)
+        try:
+            result = online.download_history(batch, start, end, bases, allow_network=True, root=root,
+                                             source="sina")
+        except events.Cancelled:
+            raise
+        except Exception as error:                                    # noqa: BLE001
+            say("  批次失败：%s" % error)
+            failed += len(batch) * len(bases)
+            continue
+        ready = sum(entry["status"] == "ready" for entry in result["entries"])
+        saved += ready
+        failed += len(result["entries"]) - ready
+        snapshots.append(result["id"])
+        say("  快照 %s：成功 %d，失败 %d" % (result["id"], ready, len(result["entries"]) - ready))
+        for error in result.get("errors", [])[:5]:
+            say("    %s %s：%s" % (error["code"], error["basis"], str(error.get("error"))[:120]))
+    events.emit("progress", done=len(codes), total=len(codes))
+    _rebuild_catalog(root)
+    return dict(saved=saved, failed=failed, snapshots=snapshots)
+
+
+def _fetch_etf(code):
+    import akshare as ak
+    prefix = "sh" if code.startswith("5") else "sz"
+    frame = ak.fund_etf_hist_sina(symbol=prefix + code)
+    if frame is None or frame.empty:
+        raise ValueError("no ETF history returned")
+    frame = frame.rename(columns=str.lower)
+    keep = [column for column in ("date", "open", "high", "low", "close", "volume") if column in frame]
+    frame = frame[keep].copy()
+    frame["date"] = pd.to_datetime(frame["date"]).dt.strftime("%Y-%m-%d")
+    return frame.sort_values("date")
+
+
+def _fetch_index(code, root):
+    from src.data.sina import Sina
+    frame = Sina(root).index_history(code, None, None)
+    frame = frame.rename(columns=str.lower)
+    keep = [column for column in ("date", "open", "high", "low", "close", "volume") if column in frame]
+    frame = frame[keep].copy()
+    frame["date"] = pd.to_datetime(frame["date"]).dt.strftime("%Y-%m-%d")
+    return frame.sort_values("date")
+
+
+def _download_each(codes, fetch, target_dir, root, what):
+    saved, failures = [], []
+    for number, code in enumerate(codes, start=1):
+        events.check_cancel()
+        events.emit("progress", done=number - 1, total=len(codes), code=code)
+        try:
+            frame = fetch(code)
+            paths.write_atomic(Path(target_dir) / ("%s.csv" % code), frame.to_csv(index=False), root)
+            saved.append(code)
+            say("%s %s：%d 行，%s → %s" % (what, code, len(frame), frame["date"].iloc[0], frame["date"].iloc[-1]))
+        except events.Cancelled:
+            raise
+        except Exception as error:                                    # noqa: BLE001
+            failures.append(dict(code=code, error=str(error)[:200]))
+            say("%s %s 失败：%s" % (what, code, str(error)[:200]))
+            if len(failures) >= 5 and not saved:
+                say("连续 5 个失败且没有成功，停止（数据源可能不可用）")
+                break
+        time.sleep(PACE_SECONDS)
+    events.emit("progress", done=len(codes), total=len(codes))
+    _rebuild_catalog(root)
+    return dict(saved=len(saved), failed=len(failures), failures=failures[:20])
+
+
+def run_download_etfs(params, root):
+    return _download_each(params["codes"], _fetch_etf, ETF_DAILY, root, "ETF")
+
+
+def run_download_indices(params, root):
+    return _download_each(params["codes"], lambda code: _fetch_index(code, root), INDEX_DAILY, root, "指数")
+
+
+def run_refresh_universe(params, root):
+    import akshare as ak
+    stocks = ak.stock_info_a_code_name()
+    stocks = stocks.rename(columns={"code": "code", "name": "name"})[["code", "name"]]
+    stocks["code"] = stocks["code"].astype(str).str.zfill(6)
+    paths.write_atomic(UNIVERSE / "stocks.csv", stocks.to_csv(index=False), root)
+    say("A 股：%d 只" % len(stocks))
+    etfs = ak.fund_etf_category_sina(symbol="ETF基金")
+    etfs = etfs.rename(columns={"代码": "code", "名称": "name"})[["code", "name"]]
+    etfs["code"] = etfs["code"].astype(str).str[-6:]
+    paths.write_atomic(UNIVERSE / "etfs.csv", etfs.to_csv(index=False), root)
+    say("ETF：%d 只" % len(etfs))
+    _rebuild_catalog(root)
+    return dict(stocks=len(stocks), etfs=len(etfs))
+
+
+def run_refresh_catalog(params, root):
+    summary = _rebuild_catalog(root)
+    return summary
+
+
+def run_selftest(params, root):
+    """Proves the queue end to end without touching the network or the data."""
+    events.emit("progress", done=0, total=1)
+    say("自检：子进程启动正常，根目录 %s" % root)
+    events.check_cancel()
+    events.emit("progress", done=1, total=1)
+    return dict(ok=True)
+
+
+def _rebuild_catalog(root):
+    from . import catalog
+    say("重建标的目录…")
+    built = catalog.build(root, force=True)
+    say("目录：%s" % json.dumps(built["counts"], ensure_ascii=False))
+    return dict(counts=built["counts"])
+
+
+RUNNERS = {
+    "download_stocks": run_download_stocks,
+    "download_etfs": run_download_etfs,
+    "download_indices": run_download_indices,
+    "refresh_universe": run_refresh_universe,
+    "refresh_catalog": run_refresh_catalog,
+    "selftest": run_selftest,
+}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--job-dir", required=True)
+    parser.add_argument("--root", default=str(ROOT))
+    args = parser.parse_args(argv)
+    root = Path(args.root).resolve()
+    directory = paths.writable(args.job_dir, root)
+    job = json.loads((directory / "job.json").read_text(encoding="utf-8"))
+    events.configure(directory)
+    say("任务 %s：%s" % (job["id"], job["label"]))
+    try:
+        validate(job["kind"], job["params"])
+        result = RUNNERS[job["kind"]](job["params"], root)
+        paths.write_atomic(directory / "result.json", json.dumps(result, ensure_ascii=False, default=str), root)
+        say("完成：%s" % json.dumps(result, ensure_ascii=False, default=str)[:500])
+        return 0
+    except events.Cancelled as stop:
+        paths.write_atomic(directory / "result.json", json.dumps(dict(stopped=str(stop)), ensure_ascii=False), root)
+        say("已停止：%s" % stop)
+        return 3
+    except Exception as error:                                        # noqa: BLE001
+        traceback.print_exc()
+        paths.write_atomic(directory / "result.json",
+                           json.dumps(dict(error="%s: %s" % (type(error).__name__, error)), ensure_ascii=False), root)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

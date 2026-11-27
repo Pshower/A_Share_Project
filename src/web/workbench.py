@@ -1,0 +1,118 @@
+"""HTTP routes for the full workbench (data display now; features, strategies, comparison next).
+
+Read routes are plain GETs.  The few write routes (start / stop a job, rebuild the catalog) are
+POSTs and therefore pass the session CSRF check in ``app.local_security``; what a job may write is
+enforced again inside the task (``src.workbench.paths``).
+"""
+from __future__ import annotations
+
+from fastapi import APIRouter, Body, Query
+
+from src.workbench import bars, catalog
+from src.workbench import jobs as job_queue
+
+
+def router(root):
+    api = APIRouter(prefix="/api")
+
+    # ---- 数据展示 ---------------------------------------------------------------------------
+    @api.get("/data/instruments")
+    def instruments(type: str | None = None, q: str | None = None, has_data: bool | None = None,
+                    page: int = 1, size: int = Query(50, le=500)):
+        return catalog.search(root, kind=type, q=q, has_data=has_data, page=page, size=size)
+
+    @api.get("/data/instruments/{kind}/{code}")
+    def instrument(kind: str, code: str):
+        try:
+            return catalog.find(root, kind, code)
+        except KeyError:
+            raise ValueError("unknown instrument %s:%s" % (kind, code)) from None
+
+    @api.get("/data/bars/{kind}/{code}")
+    def instrument_bars(kind: str, code: str, basis: str | None = None, source: int | None = None,
+                        start: str | None = None, end: str | None = None):
+        try:
+            return bars.load(root, kind, code, basis=basis, source_index=source, start=start, end=end)
+        except KeyError:
+            raise ValueError("unknown instrument %s:%s" % (kind, code)) from None
+
+    @api.get("/data/datasets")
+    def datasets():
+        return catalog.get(root)["datasets"]
+
+    @api.get("/data/health")
+    def health():
+        from tools import data_health, daily_ops
+        try:
+            report = data_health.report()
+        except Exception as error:                                   # noqa: BLE001
+            report = dict(error=str(error)[:300])
+        data = catalog.get(root)
+        latest = {}
+        for row in data["instruments"]:
+            if row["has_data"]:
+                bucket = latest.setdefault(row["type"], dict(last=None, with_data=0))
+                bucket["with_data"] += 1
+                if row["last"] and (bucket["last"] is None or row["last"] > bucket["last"]):
+                    bucket["last"] = row["last"]
+        return dict(health=report, calendar_days_left=daily_ops.calendar_left(),
+                    latest=latest, built_at=data["built_at"])
+
+    @api.post("/data/catalog/refresh")
+    def refresh_catalog():
+        built = catalog.build(root, force=True)
+        return dict(counts=built["counts"], built_at=built["built_at"])
+
+    @api.get("/data/presets")
+    def presets():
+        """Ready-made code lists for the download form."""
+        from pathlib import Path
+        out = []
+        hs300 = Path(root) / "data/stock_list/hs300_20260629.txt"
+        if hs300.exists():
+            codes = [line.strip()[-6:] for line in hs300.read_text(encoding="utf-8").splitlines() if line.strip()]
+            out.append(dict(id="hs300", type="stock", name="沪深300 成分（2026-06-29）", codes=codes))
+        rows = catalog.get(root)["instruments"]
+        missing_etf = [r["code"] for r in rows if r["type"] == "etf" and not r["has_data"]]
+        out.append(dict(id="etf_missing", type="etf", name="还没有数据的 ETF", codes=missing_etf[:2000]))
+        out.append(dict(id="etf_core", type="etf", name="方案四腿 + 货币/黄金/债券",
+                        codes=["510300", "510500", "513500", "511010", "511880", "518880", "511260", "159919"]))
+        out.append(dict(id="index_core", type="index", name="主要宽基指数",
+                        codes=["000300", "000905", "000852", "000016", "000001", "399001", "399006", "000985"]))
+        return out
+
+    # ---- 任务 -------------------------------------------------------------------------------
+    @api.get("/jobs")
+    def jobs_list():
+        return job_queue.queue(root).list()
+
+    @api.post("/jobs")
+    def jobs_submit(payload: dict = Body(...)):
+        return job_queue.queue(root).submit(payload.get("kind"), payload.get("params") or {},
+                                            label=payload.get("label"))
+
+    @api.get("/jobs/{identifier}")
+    def jobs_get(identifier: str):
+        try:
+            return job_queue.queue(root).get(identifier)
+        except KeyError:
+            raise ValueError("unknown job %s" % identifier) from None
+
+    @api.get("/jobs/{identifier}/log")
+    def jobs_log(identifier: str, offset: int = 0):
+        return job_queue.queue(root).log(identifier, offset=offset)
+
+    @api.post("/jobs/{identifier}/stop")
+    def jobs_stop(identifier: str):
+        try:
+            return job_queue.queue(root).stop(identifier)
+        except KeyError:
+            raise ValueError("unknown job %s" % identifier) from None
+
+    # ---- 特征工程（P5 之前只读：现有配方） ----------------------------------------------------
+    @api.get("/features/recipes")
+    def feature_recipes():
+        from src.data.feature_definitions import KINDS
+        return [dict(kind=kind, name=name, formula=formula) for kind, (name, formula) in KINDS.items()]
+
+    return api

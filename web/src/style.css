@@ -1428,3 +1428,136 @@ footer {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Full workbench (P0/P1): grouped navigation and data pages */
+.nav-group {
+  margin-bottom: 2px;
+}
+a.nav-parent {
+  text-decoration: none;
+  opacity: 0.78;
+}
+a.nav-parent:hover,
+a.nav-parent.current {
+  opacity: 1;
+}
+.type-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 14px;
+}
+.type-tabs button small {
+  margin-left: 6px;
+  font-size: 10px;
+  opacity: 0.75;
+}
+.toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 14px;
+}
+.search-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #dbe0e2;
+  border-radius: 5px;
+  padding: 0 10px;
+  min-height: 34px;
+  background: #fff;
+}
+.search-box input {
+  border: 0;
+  outline: none;
+  min-width: 200px;
+}
+.toolbar-row select,
+.field input,
+.field textarea {
+  border: 1px solid #dbe0e2;
+  border-radius: 5px;
+  padding: 7px 10px;
+  background: #fff;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 12px;
+}
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 14px 0;
+  font-size: 12px;
+}
+.check-row {
+  display: flex;
+  gap: 18px;
+  min-height: 34px;
+  align-items: center;
+}
+.check-row label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.selected-row td {
+  background: #f3f8f5;
+}
+.small {
+  font-size: 11px;
+}
+.small-strong {
+  font-size: 15px !important;
+}
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  text-decoration: none;
+}
+.status {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: #eef1ef;
+  color: #56625b;
+}
+.status-running,
+.status-queued {
+  background: #eaf2fb;
+  color: #2f5f9a;
+}
+.status-done {
+  background: #e9f5ee;
+  color: #1d6b48;
+}
+.status-failed,
+.status-interrupted {
+  background: #fcf0f1;
+  color: #b74852;
+}
+.master-detail .log-view {
+  max-height: 520px;
+  overflow: auto;
+  background: #f7f9f8;
+  border: 1px solid #e6ebe8;
+  padding: 10px 12px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.master-detail .progress-track {
+  margin: 0 0 14px;
+}
+.error-banner {
+  cursor: pointer;
+}

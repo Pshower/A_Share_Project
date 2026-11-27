@@ -51,7 +51,7 @@ $py = 'D:\ProgramFiles\Anaconda3\envs\AShareGPU\python.exe'   # PATH 上的 pyth
 & $py -B -m tools.daily_ops --accounts paper    # 每日链（计划任务 21:30 跑的就是这条），只出信号
 & $py -B -m tools.backup --verify               # 备份核验
 & $py -B -m tools.doc_lint                      # 文档自检
-cd web; npm run build; cd ..; & $py -B -m src.web.serve   # 只读工作台 http://127.0.0.1:8765 ，首页「策略总览」看策略效果与股票名单
+cd web; npm run build; cd ..; & $py -B -m src.web.serve   # 工作台 http://127.0.0.1:8765 ：数据展示（目录/K 线/下载）+ 执行记录（策略总览等）
 
 # 固定任务：注册 / 查看 / 移除（不需要管理员，按当前用户、登录时运行）
 powershell -NoProfile -ExecutionPolicy Bypass -File ops\register_tasks.ps1

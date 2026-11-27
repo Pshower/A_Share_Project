@@ -1,34 +1,60 @@
 import { useEffect, useState } from 'react'
-import { Activity, Wallet } from 'lucide-react'
+import { Activity, ChartColumn, Database, FlaskConical, Target, Wallet } from 'lucide-react'
 import ExecutionPage from './ExecutionPage'
 import OverviewPage from './OverviewPage'
+import { CatalogPage, DownloadPage, HealthPage, InstrumentPage, JobsPage } from './DataPages'
+import { ComparePage, FeaturesPage, StrategyPage } from './PlannedPages'
 import { api } from './api'
 
-const sections = [
-  { id: 'overview', name: '策略总览' },
-  { id: 'books', name: '三本账' },
-  { id: 'unified', name: '全资产建议' },
-  { id: 'recommend', name: '每日推荐' },
-  { id: 'shadow', name: '影子记录' },
+type Page = { id: string; name: string; hidden?: boolean }
+type Group = { id: string; name: string; icon: any; pages: Page[] }
+
+const groups: Group[] = [
+  {
+    id: 'data',
+    name: '数据展示',
+    icon: Database,
+    pages: [
+      { id: 'catalog', name: '标的目录' },
+      { id: 'download', name: '数据下载' },
+      { id: 'jobs', name: '后台任务' },
+      { id: 'health', name: '数据健康' },
+      { id: 'instrument', name: '标的详情', hidden: true },
+    ],
+  },
+  { id: 'features', name: '特征工程', icon: FlaskConical, pages: [{ id: 'recipes', name: '特征库' }] },
+  { id: 'strategy', name: '投资策略', icon: Target, pages: [{ id: 'list', name: '策略定义' }] },
+  { id: 'compare', name: '策略比较', icon: ChartColumn, pages: [{ id: 'runs', name: '回测与每日任务' }] },
+  {
+    id: 'execution',
+    name: '执行记录',
+    icon: Wallet,
+    pages: [
+      { id: 'overview', name: '策略总览' },
+      { id: 'books', name: '三本账' },
+      { id: 'unified', name: '全资产建议' },
+      { id: 'recommend', name: '每日推荐' },
+      { id: 'shadow', name: '影子记录' },
+    ],
+  },
 ]
 
-type System = Record<string, any>
+type Route = { group: Group; page: Page; args: string[] }
 
-function parseRoute() {
-  const raw = location.hash.replace(/^#/, '')
-  const [view, section] = raw.split('/')
-  const known = sections.some((item) => item.id === section)
-  return { view: view || 'execution', section: known ? section : 'overview' }
+function parseRoute(): Route {
+  const [groupId, pageId, ...args] = location.hash.replace(/^#/, '').split('/')
+  const group = groups.find((g) => g.id === groupId) || groups[0]
+  const page = group.pages.find((p) => p.id === pageId) || group.pages[0]
+  return { group, page, args }
 }
 
 export default function App() {
-  const [system, setSystem] = useState<System>({})
+  const [system, setSystem] = useState<Record<string, any>>({})
   const [error, setError] = useState('')
-  const [mobile, setMobile] = useState(false)
   const [route, setRoute] = useState(parseRoute)
 
   useEffect(() => {
-    api<System>('/system')
+    api('/system')
       .then(setSystem)
       .catch((problem) => setError(String(problem?.message || problem)))
   }, [])
@@ -36,71 +62,89 @@ export default function App() {
   useEffect(() => {
     const change = () => {
       setRoute(parseRoute())
-      setMobile(false)
+      setError('')
     }
     addEventListener('hashchange', change)
     return () => removeEventListener('hashchange', change)
   }, [])
 
-  const current = sections.find((item) => item.id === route.section) || sections[0]
+  const fail = (problem: unknown) => setError(String((problem as Error)?.message || problem))
+  const { group, page, args } = route
+  const key = location.hash
+
+  let content
+  if (group.id === 'data') {
+    if (page.id === 'catalog') content = <CatalogPage fail={fail} />
+    else if (page.id === 'instrument') content = <InstrumentPage key={key} kind={args[0]} code={args[1]} fail={fail} />
+    else if (page.id === 'download') content = <DownloadPage fail={fail} />
+    else if (page.id === 'jobs') content = <JobsPage selected={args[0]} fail={fail} />
+    else content = <HealthPage fail={fail} />
+  } else if (group.id === 'features') content = <FeaturesPage fail={fail} />
+  else if (group.id === 'strategy') content = <StrategyPage />
+  else if (group.id === 'compare') content = <ComparePage />
+  else if (page.id === 'overview') content = <OverviewPage fail={fail} />
+  else content = <ExecutionPage key={page.id} section={page.id} fail={fail} />
+
+  const activePage = page.hidden ? group.pages[0] : page
 
   return (
     <div className="app">
-      <aside className={'sidebar ' + (mobile ? 'open' : '')}>
-        <a className="brand" href="#execution/overview">
+      <aside className="sidebar">
+        <a className="brand" href="#data/catalog">
           <span className="brand-mark">
             <Activity size={23} />
           </span>
           <span>
             A-SHARE <b>LAB</b>
-            <small>执行层工作台</small>
+            <small>研究与执行工作台</small>
           </span>
         </a>
-        <div className="nav-caption">账户</div>
         <nav>
-          <span className="nav-parent">
-            <Wallet size={18} />
-            <span>执行层</span>
-          </span>
-          <div className="nav-sub">
-            {sections.map((item) => (
-              <a
-                key={item.id}
-                href={'#execution/' + item.id}
-                className={route.section === item.id ? 'active' : ''}
-                aria-current={route.section === item.id ? 'page' : undefined}
-              >
-                {item.name}
-              </a>
-            ))}
-          </div>
+          {groups.map((g) => {
+            const Icon = g.icon
+            return (
+              <div key={g.id} className="nav-group">
+                <a href={`#${g.id}/${g.pages[0].id}`} className={'nav-parent ' + (g.id === group.id ? 'current' : '')}>
+                  <Icon size={18} />
+                  <span>{g.name}</span>
+                </a>
+                <div className="nav-sub">
+                  {g.pages
+                    .filter((p) => !p.hidden)
+                    .map((p) => (
+                      <a
+                        key={p.id}
+                        href={`#${g.id}/${p.id}`}
+                        className={g.id === group.id && activePage.id === p.id ? 'active' : ''}
+                        aria-current={g.id === group.id && activePage.id === p.id ? 'page' : undefined}
+                      >
+                        {p.name}
+                      </a>
+                    ))}
+                </div>
+              </div>
+            )
+          })}
         </nav>
         <div className="sidebar-bottom">
           <span className="environment-label">LOCAL ENVIRONMENT</span>
           <strong>{system.environment || 'Python'}</strong>
-          <small>{system.price_basis || 'hfq_research'}</small>
+          <small>只写 data/ · configs/ · 回测结果；不写账本</small>
         </div>
       </aside>
-      {mobile && <button className="scrim" aria-label="关闭导航" onClick={() => setMobile(false)} />}
       <div className="workspace">
         <header className="topbar">
           <div className="breadcrumb">
-            执行层 <span>/</span> {current.name}
+            {group.name} <span>/</span> {page.name}
           </div>
-          <div className="connection">{error ? '连接失败' : '本地只读'}</div>
+          <div className="connection">{error ? '出错' : '本地'}</div>
         </header>
-        {error && <div className="error-banner">{error}</div>}
-        <main className="content">
-          {route.section === 'overview' ? (
-            <OverviewPage fail={(problem) => setError(String((problem as Error)?.message || problem))} />
-          ) : (
-            <ExecutionPage
-              key={route.section}
-              section={route.section}
-              fail={(problem) => setError(String((problem as Error)?.message || problem))}
-            />
-          )}
-        </main>
+        {error && (
+          <div className="error-banner" onClick={() => setError('')} title="点击关闭">
+            {error}
+          </div>
+        )}
+        <main className="content">{content}</main>
       </div>
     </div>
   )

@@ -10,6 +10,7 @@
 | [conclusions_20261128.md](conclusions_20261128.md) | **一页结论**：什么被证明了、什么被否证了、今天该期待多少 |
 | [negative_results_20261128.md](negative_results_20261128.md) | 报告：PPO 为什么没赚到钱，以及怎么证明它是零 |
 | [preregistration_template.md](preregistration_template.md) | 新研究的预登记模板（六行标准 + 守卫 + 盈亏平衡成本） |
+| [workbench_plan_20261128.md](workbench_plan_20261128.md) | 完整工作台规划与进度：数据展示 / 特征工程 / 投资策略 / 策略比较（P0+P1 已交付） |
 | [pipeline.md](../pipeline.md) | 架构、不变量、数据口径、改动边界 |
 | [implementation_plan.md](implementation_plan.md) | 逐日施工记录（长；按日期倒序查） |
 

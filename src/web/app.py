@@ -1,9 +1,10 @@
 """Local research HTTP API. Start with python -m src.web.serve.
 
-This workbench used to serve the PPO training line -- datasets, experiments, models, online
-downloads, training jobs.  That line is closed and its code is gone, so what remains is the one
-thing still read every day: the execution books and the shadow recorder.  The API is read-only by
-construction; nothing here can place an order.
+Two halves.  The execution half (books, shadow ledgers, today's allocation) is read-only by
+construction: nothing here can place an order or write a book.  The workbench half
+(``src/web/workbench.py``: data display now, features / strategies / comparison next) may start
+background jobs, and those jobs may only write data/, configs/features|strategies/,
+reports/runs/backtests/ and .workbench/ (``src.workbench.paths``).
 """
 
 import secrets
@@ -17,8 +18,15 @@ from fastapi.staticfiles import StaticFiles
 from src.data.preprocess import ROOT
 
 
-def create_app(root=ROOT):
+def create_app(root=ROOT, warm=False):
     root = Path(root).resolve()
+    if warm:
+        # The first catalog build reads ~500 snapshot manifests and the full-market panel; do it
+        # while the person is still opening the browser, not on their first click.
+        import threading
+        from src.workbench import catalog, jobs
+        threading.Thread(target=lambda: catalog.get(root), name="catalog-warmup", daemon=True).start()
+        jobs.queue(root)
     token = secrets.token_urlsafe(32)
 
     app = FastAPI(title="A-share Execution Workbench", docs_url=None, redoc_url=None)
@@ -95,6 +103,9 @@ def create_app(root=ROOT):
         """
         from tools import daily_allocation
         return daily_allocation.recommendation(book=book, cash_safe=cash_safe)
+
+    from .workbench import router as workbench_router
+    app.include_router(workbench_router(root))
 
     dist = root / "web/dist"
     if dist.exists():

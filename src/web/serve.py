@@ -26,7 +26,7 @@ def main():
         raise RuntimeError("No free workbench port")
     sock, port = selected
     print(f"Research workbench: http://127.0.0.1:{port}", flush=True)
-    server = uvicorn.Server(uvicorn.Config(create_app(), host="127.0.0.1", port=port, log_level="info"))
+    server = uvicorn.Server(uvicorn.Config(create_app(warm=True), host="127.0.0.1", port=port, log_level="info"))
     server.run(sockets=[sock])
 
 
