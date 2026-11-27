@@ -53,6 +53,12 @@ def create_app(root=ROOT):
         return dict(interpreter=sys.executable, environment=Path(sys.prefix).name,
                     workspace=str(root), price_basis="hfq_research")
 
+    @app.get("/api/overview")
+    def overview():
+        """Strategy performance, today's ETF allocation and today's stock list, in one read."""
+        from . import execution
+        return execution.overview(root)
+
     @app.get("/api/execution/books")
     def execution_books():
         from . import execution

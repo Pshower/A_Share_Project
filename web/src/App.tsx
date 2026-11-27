@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Activity, Wallet } from 'lucide-react'
 import ExecutionPage from './ExecutionPage'
+import OverviewPage from './OverviewPage'
 import { api } from './api'
 
 const sections = [
+  { id: 'overview', name: '策略总览' },
   { id: 'books', name: '三本账' },
   { id: 'unified', name: '全资产建议' },
   { id: 'recommend', name: '每日推荐' },
@@ -16,7 +18,7 @@ function parseRoute() {
   const raw = location.hash.replace(/^#/, '')
   const [view, section] = raw.split('/')
   const known = sections.some((item) => item.id === section)
-  return { view: view || 'execution', section: known ? section : 'books' }
+  return { view: view || 'execution', section: known ? section : 'overview' }
 }
 
 export default function App() {
@@ -45,7 +47,7 @@ export default function App() {
   return (
     <div className="app">
       <aside className={'sidebar ' + (mobile ? 'open' : '')}>
-        <a className="brand" href="#execution/books">
+        <a className="brand" href="#execution/overview">
           <span className="brand-mark">
             <Activity size={23} />
           </span>
@@ -89,11 +91,15 @@ export default function App() {
         </header>
         {error && <div className="error-banner">{error}</div>}
         <main className="content">
-          <ExecutionPage
-            key={route.section}
-            section={route.section}
-            fail={(problem) => setError(String((problem as Error)?.message || problem))}
-          />
+          {route.section === 'overview' ? (
+            <OverviewPage fail={(problem) => setError(String((problem as Error)?.message || problem))} />
+          ) : (
+            <ExecutionPage
+              key={route.section}
+              section={route.section}
+              fail={(problem) => setError(String((problem as Error)?.message || problem))}
+            />
+          )}
         </main>
       </div>
     </div>

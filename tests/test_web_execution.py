@@ -223,3 +223,41 @@ def test_the_shadow_views_do_not_invent_unopened_books(tmp_path):
     (tmp_path / "reports").mkdir()
     assert all(row["opened"] is False for row in execution.variant_books(tmp_path))
     assert all(row["opened"] is False for row in execution.alloc_books(tmp_path))
+
+
+def test_the_overview_reads_the_same_numbers_as_the_books_and_the_shadow():
+    """The overview is a second page over the same files, never a second source of truth."""
+    view = execution.overview(ROOT)
+    for name in ("paper", "backtest"):
+        cfg = ledger.config(ROOT / "reports" / "account" / name / "account.json")
+        expected = ledger.curve(snapshots=execution._read(ROOT / "reports/account" / name / "snapshots.jsonl"),
+                                cfg=cfg)
+        assert view[name]["nav"] == expected["nav"]
+        assert view[name]["worst_drawdown"] == expected["worst_drawdown"]
+        assert view[name]["annualised"] == expected["annualised"]
+        assert len(view[name]["dates"]) == len(view[name]["navs"]) == len(view[name]["drawdowns"])
+        assert min(view[name]["drawdowns"]) == pytest.approx(expected["worst_drawdown"], abs=1e-6)
+    record = execution.shadow(ROOT)
+    assert view["stocks"]["chained_nav"] == record["chained_nav"]
+    assert view["stocks"]["panel_date"] == record["days"][-1]["panel_date"]
+    assert [row["code"] for row in view["stocks"]["names"]] == [row["code"] for row in record["days"][-1]["names"]]
+
+
+def test_the_stock_list_never_travels_without_its_caveat():
+    view = execution.overview(ROOT)
+    assert "永久关闭" in view["stocks"]["caveat"] and "不是投资建议" in view["stocks"]["caveat"]
+    assert view["live"]["opened"] is False
+
+
+def test_the_overview_reads_job_history_and_survives_its_absence(tmp_path):
+    assert execution._jobs(tmp_path) == []
+    path = tmp_path / "logs" / "jobs"
+    path.mkdir(parents=True)
+    (path / "history.tsv").write_text("2026-11-30T21:31:02\tdaily\t0\n2026-11-30T22:00:05\tbackup\t2\n",
+                                      encoding="utf-8")
+    assert execution._jobs(tmp_path) == [dict(at="2026-11-30T21:31:02", job="daily", status="0"),
+                                         dict(at="2026-11-30T22:00:05", job="backup", status="2")]
+
+
+def test_a_drawdown_series_starts_from_the_capital_not_the_first_nav():
+    assert execution._drawdowns([90.0, 100.0, 95.0, 120.0], 100.0) == [-0.1, 0.0, -0.05, 0.0]

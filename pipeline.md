@@ -26,7 +26,7 @@
 | `src/data/online.py`、`snapshots.py`、`rate_limit.py` | 在线抓取、快照登记、限速与重试 |
 | `src/data/feature_definitions.py` | 特征定义与校验 |
 | `tools/` | 29 个 Python 模块 + 1 个脚本：每日链 8、影子 4、回测与研究复算 13、支撑 4（见下） |
-| `src/web/` + `web/` | 只读工作台：三本账与影子运行的一个页面 |
+| `src/web/` + `web/` | 只读工作台：首页「策略总览」（`/api/overview`：回测与模拟盘净值/回撤、该期待多少、今日 ETF 配置、E1 影子名单及其限定说明、计划任务运行状态），另有三本账、全资产建议、每日推荐、影子记录四页 |
 | `data/` | `clean/`（面板与池）、`online/`（抓取归档）、`raw/`（原始） |
 | `reports/account/<book>/` | 每本账的 `account.json` + `trades.jsonl` + `snapshots.jsonl` |
 | `reports/shadow/` | `e1_shadow.jsonl`（只追加）与 `e1_state.json`；`variants/` 下 A/B/C/D 四本冻结权重分册（2026-11-18 开账，判据见[影子分册](doc/shadow_variants_20261118.md)） |

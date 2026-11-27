@@ -279,5 +279,157 @@ def alloc_books(root):
                         capital=latest.get("capital")),
             last_status=(status_rows[-1].get("status") if status_rows else None),
             judged_from="2026-11-20",            # the frozen open date; first read due ~2027-11
+            stopped="2026-11-28",                # recording stopped; see doc/shadow_alloc_20261123.md §5
         ))
     return out
+
+
+# ---------------------------------------------------------------------------------------------
+# Overview: one page answering "how is the strategy doing, and what does it pick today".
+#
+# Same rule as above -- every number is read from the books, the shadow ledger or the recommender;
+# the only derivations are presentational (a drawdown series from the ledger's own NAV series, a
+# 20-session countdown from the exchange calendar).  Pre-registered labels travel with the data so
+# the page cannot show a stock list without saying what that list has and has not proven.
+# ---------------------------------------------------------------------------------------------
+JOBS_HISTORY = Path("logs") / "jobs" / "history.tsv"
+E1_HOLD = 20
+
+STRATEGY = dict(
+    name="CPPI 四腿 ETF 配置",
+    rule="楼层 0.90 × 峰值、倍数 6、不交易带 5%；风险腿 = 6 × (净值 − 0.9 × 峰值) / 净值，夹在 0–100%",
+    legs=[dict(code="510300", name="沪深300ETF", share="风险腿 25%"),
+          dict(code="510500", name="中证500ETF", share="风险腿 25%"),
+          dict(code="513500", name="标普500ETF（QDII）", share="风险腿 50%"),
+          dict(code="511010", name="国债ETF", share="安全腿 = 1 − 风险腿")],
+    expectations=[
+        dict(label="真实 ETF 129 个起点，日频中位年化", value="+4.43%", note="2016–2026，多为 2–3% 利率环境"),
+        dict(label="今天的利率档（10y < 2%）同档起点中位", value="0.67% 日频 / 1.24% 月频",
+             note="22 个起点、窗口不足 3 年；作者稳态判断 2–4%"),
+        dict(label="日频最差回撤", value="−8.24%", note="月频 −11.91%；长样本 −10.35%，≤10% 不是结构保证"),
+        dict(label="年化 ≥ 7% 的起点占比", value="3.9%", note="7% 是尾部，不是预期"),
+    ],
+    sources=["doc/conclusions_20261128.md", "doc/plan_backtest_20261112.md", "doc/delivery_20261116.md"],
+)
+
+STOCK_CAVEAT = (
+    "这份名单来自 E1 影子规则（20 个价格特征取反转方向、等权打分、买分数最低的 30 只、跌出前 60 才换、持有 20 个交易日）。"
+    "它所属的“价格特征 alpha”族在 E1（t 0.42）与 E2（t 0.23）两次预登记中都没有通过，已永久关闭；"
+    "影子只是按冻结规则前向记账，不是经过验证的选股，也不是投资建议。"
+)
+
+
+def _drawdowns(navs, capital):
+    peak, out = float(capital), []
+    for value in navs:
+        peak = max(peak, float(value))
+        out.append(round(float(value) / peak - 1.0, 6))
+    return out
+
+
+def _book_summary(root, name, note):
+    detail = book(root, name)
+    if not detail.get("opened"):
+        return dict(name=name, opened=False, note=note)
+    curve = detail["curve"]
+    return dict(name=name, opened=True, note=note, capital=detail["capital"],
+                start_date=detail["start_date"], first=curve.get("first"), last=curve.get("last"),
+                days=curve.get("days"), nav=curve.get("nav"), total_return=curve.get("total_return"),
+                annualised=curve.get("annualised"), drawdown=curve.get("drawdown"),
+                worst_drawdown=curve.get("worst_drawdown"), dates=detail["dates"],
+                navs=[round(float(value) / float(detail["capital"]), 6) for value in detail["navs"]],
+                drawdowns=_drawdowns(detail["navs"], detail["capital"]),
+                positions=detail["positions"], cash=detail["cash"], trades=detail["trades"])
+
+
+def _session_after(start, count):
+    """The ``count``-th exchange session strictly after ``start``; None when the calendar cannot say."""
+    try:
+        import pandas as pd
+        from tools import trading_calendar
+        dates = trading_calendar.load()
+        later = dates[dates > pd.Timestamp(start)].sort_values()
+        return str(later.iloc[count - 1].date()) if len(later) >= count else None
+    except Exception:                                              # noqa: BLE001 - presentational
+        return None
+
+
+def _jobs(root, limit=9):
+    path = Path(root) / JOBS_HISTORY
+    if not path.exists():
+        return []
+    rows = []
+    for line in path.read_text(encoding="utf-8-sig").splitlines()[-limit:]:
+        parts = line.split("\t")
+        if len(parts) >= 3:
+            rows.append(dict(at=parts[0], job=parts[1], status=parts[2]))
+    return rows
+
+
+def _expected_last_session(today=None):
+    """The latest session whose close should already be booked (today counts after 21:30)."""
+    try:
+        import pandas as pd
+        from tools import trading_calendar
+        now = pd.Timestamp.now() if today is None else pd.Timestamp(today)
+        dates = trading_calendar.load()
+        cutoff = now.normalize() if now.hour * 60 + now.minute >= 21 * 60 + 30 else now.normalize() - pd.Timedelta(days=1)
+        past = dates[dates <= cutoff]
+        return str(past.max().date()) if len(past) else None
+    except Exception:                                              # noqa: BLE001 - presentational
+        return None
+
+
+def overview(root):
+    """Strategy performance, today's allocation and today's stock list, in one read."""
+    paper = _book_summary(root, "paper", "前向模拟：每天按收盘价自动落账，是这套方案唯一的样本外记录")
+    backtest = _book_summary(root, "backtest", "历史回测：2019-01-02 单一起点的同引擎导出（封口件，非样本外）")
+
+    allocation = None
+    try:
+        from tools import daily_allocation
+        advice = daily_allocation.recommendation(book="paper")
+        allocation = dict(as_of=advice.get("as_of"), action=advice.get("action"),
+                          risky_target=advice.get("risky_target"), risky_now=advice.get("risky_now"),
+                          nav=advice.get("nav"), drawdown=advice.get("drawdown"),
+                          sleeves=advice.get("sleeves") or [], warnings=advice.get("warnings") or [])
+    except Exception as error:                                     # noqa: BLE001
+        allocation = dict(error="%s: %s" % (type(error).__name__, str(error)[:200]))
+
+    regime = None
+    try:
+        from tools import daily_ops
+        regime = daily_ops.regime()
+    except Exception:                                              # noqa: BLE001
+        regime = None
+
+    record = shadow(root, limit=1)
+    days = record["days"]
+    latest = days[-1] if days else None
+    entry = (record.get("state") or {}).get("entry_date")
+    judgment = _session_after(entry, E1_HOLD) if entry else None
+    stocks = dict(
+        caveat=STOCK_CAVEAT, entry_date=entry, judgment_date=judgment,
+        judgment_rule="第一期（第 20 个交易日）结算：链式净值 − 同池等权 > 0 才算“有信息”，否则关闭；与沪深300 差异号按“无结论”。即使为正也只是一期 20 天、功效极低。",
+        panel_date=(latest or {}).get("panel_date"), decision=(latest or {}).get("decision"),
+        sessions_held=(latest or {}).get("sessions_held"),
+        names=(latest or {}).get("names") or [],
+        chained_nav=record["chained_nav"], chained_pool=record["chained_pool"],
+        chained_hs300=record["chained_hs300"],
+        curve=dict(dates=[day["panel_date"] for day in days],
+                   book=[day["chained_nav"] for day in days],
+                   pool=[day["chained_pool"] for day in days],
+                   hs300=[day["chained_hs300"] for day in days]))
+
+    expected = _expected_last_session()
+    stale = [label for label, last in (("模拟盘", paper.get("last")), ("股票影子", stocks["panel_date"]))
+             if expected and last and str(last) < expected]
+    return dict(strategy=STRATEGY, regime=regime, paper=paper, backtest=backtest,
+                allocation=allocation, stocks=stocks,
+                freshness=dict(expected_session=expected, paper_last=paper.get("last"),
+                               shadow_last=stocks["panel_date"], stale=stale, jobs=_jobs(root)),
+                stopped=[dict(name="四变体 A/B/C/D", since="2026-11-28",
+                              doc="doc/shadow_variants_20261118.md"),
+                         dict(name="配置影子 fixed6040 / minvar / cvar", since="2026-11-28",
+                              doc="doc/shadow_alloc_20261123.md")],
+                live=dict(opened=False, note="用户决定不建仓（2026-11-28）；实盘账保留但不再每日出建议"))

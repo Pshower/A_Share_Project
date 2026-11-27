@@ -303,7 +303,7 @@ export default function ExecutionPage({
                           .catch((problem) => fail(problem))
                       }}
                     >
-                      {id === 'live' ? '实盘（live）' : '模拟（paper）'}
+                      {id === 'live' ? '实盘（live，未建仓）' : '模拟（paper）'}
                     </button>
                   ))}
                 </div>
@@ -682,7 +682,7 @@ export default function ExecutionPage({
           <section className="section">
             <div className="section-heading">
               <h2>四本分册</h2>
-              <span>权重冻结；≥60 个交易日前不作判定</span>
+              <span>2026-11-28 起停止记录（截止 11-20）；权重冻结，可按原规则一次性重算</span>
             </div>
             <div className="table-wrap">
               <table>
@@ -721,7 +721,7 @@ export default function ExecutionPage({
           <section className="section">
             <div className="section-heading">
               <h2>三本配置影子</h2>
-              <span>单位净值口径；2026-11-20 收盘开账，满 252 个交易日前不作判定</span>
+              <span>单位净值口径；2026-11-20 收盘开账，2026-11-28 起停止记录，可从开立日补算</span>
             </div>
             <div className="table-wrap">
               <table>
