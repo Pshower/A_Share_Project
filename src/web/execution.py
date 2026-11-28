@@ -433,3 +433,40 @@ def overview(root):
                          dict(name="配置影子 fixed6040 / minvar / cvar", since="2026-11-28",
                               doc="doc/shadow_alloc_20261123.md")],
                 live=dict(opened=False, note="用户决定不建仓（2026-11-28）；实盘账保留但不再每日出建议"))
+
+
+# Fixed schedule of ops/register_tasks.ps1 (Mon-Fri, gated on trading days inside run_job.ps1).
+SCHEDULE = {"e1": "20:00", "daily": "21:30", "backup": "22:00"}
+
+
+def _next_run(clock, now=None):
+    """The next trading session at ``clock`` local time, from the exchange calendar."""
+    try:
+        import pandas as pd
+        from tools import trading_calendar
+        now = pd.Timestamp.now() if now is None else pd.Timestamp(now)
+        hour, minute = (int(part) for part in clock.split(":"))
+        dates = trading_calendar.load()
+        for day in dates[dates >= now.normalize()].sort_values():
+            moment = pd.Timestamp(day) + pd.Timedelta(hours=hour, minutes=minute)
+            if moment > now:
+                return moment.strftime("%Y-%m-%d %H:%M")
+    except Exception:                                              # noqa: BLE001 - presentational
+        return None
+    return None
+
+
+def freshness(root):
+    """How current each daily product is, and when the fixed job that refreshes it runs next."""
+    expected = _expected_last_session()
+    state_path = Path(root) / SHADOW_STATE
+    state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+    paper = [row for row in books(root) if row["name"] == "paper"]
+    items = dict(
+        shadow=dict(label="E1 影子名单（每日推荐）", last=state.get("last_panel_date"), job="e1",
+                    next_run=_next_run(SCHEDULE["e1"])),
+        paper=dict(label="模拟盘与全资产建议", last=(paper[0].get("last") if paper else None), job="daily",
+                   next_run=_next_run(SCHEDULE["daily"])))
+    for item in items.values():
+        item["stale"] = bool(expected and item["last"] and str(item["last"]) < expected)
+    return dict(expected_session=expected, items=items, jobs=_jobs(root))

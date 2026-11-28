@@ -15,6 +15,18 @@ from src.data.preprocess import ROOT
 # -- is refused.
 WRITABLE = ("data", "configs/features", "configs/strategies", "reports/runs/backtests", ".workbench")
 FORBIDDEN = ("reports/account", "reports/shadow")
+# Files the workbench may extend but never rewrite: the trial ledger's automatic appendix.
+APPEND_ONLY = ("doc/trial_ledger.md",)
+
+
+def appendable(path, root=ROOT) -> Path:
+    """Return ``path`` resolved if it is one of the append-only files, else raise."""
+    root = Path(root).resolve()
+    target = Path(path)
+    target = (target if target.is_absolute() else root / target).resolve()
+    if not target.is_relative_to(root) or target.relative_to(root).as_posix() not in APPEND_ONLY:
+        raise PermissionError("not an append-only workbench file: %s" % target)
+    return target
 
 
 def writable(path, root=ROOT) -> Path:

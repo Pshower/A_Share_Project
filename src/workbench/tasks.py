@@ -68,6 +68,20 @@ def _validate_codes_only(params):
     _codes(params, limit=2000)
 
 
+def _validate_backtest(params):
+    from .engine.presets import PRESETS
+    from .engine.spec import validate as validate_spec
+    if bool(params.get("preset")) == bool(params.get("spec")):
+        raise ValueError("give exactly one of preset or spec")
+    if params.get("preset") and params["preset"] not in PRESETS:
+        raise ValueError("unknown preset %r" % params["preset"])
+    if params.get("spec"):
+        validate_spec(params["spec"])
+    for key in ("start", "end"):
+        if params.get(key):
+            _date(params[key], key)
+
+
 def _validate_nothing(params):
     if params not in ({}, None):
         raise ValueError("this task takes no parameters")
@@ -80,6 +94,7 @@ TASKS = {
     "refresh_universe": dict(label="刷新标的列表（A 股与 ETF）", validate=_validate_nothing),
     "refresh_catalog": dict(label="重建标的目录", validate=_validate_nothing),
     "selftest": dict(label="任务队列自检", validate=_validate_nothing),
+    "backtest": dict(label="回测", validate=_validate_backtest),
 }
 
 
@@ -93,6 +108,10 @@ def validate(kind, params):
 
 def label(kind, params):
     text = TASKS[kind]["label"]
+    if kind == "backtest":
+        from .engine.presets import PRESETS
+        name = PRESETS[params["preset"]]["name"] if params.get("preset") else params["spec"].get("name")
+        return "回测：%s%s" % (name, "（多起点）" if params.get("sweep") else "")
     codes = (params or {}).get("codes")
     if codes:
         text += "（%d 个：%s%s）" % (len(codes), "、".join(codes[:3]), "…" if len(codes) > 3 else "")
@@ -161,6 +180,7 @@ def _fetch_index(code, root):
 
 def _download_each(codes, fetch, target_dir, root, what):
     saved, failures = [], []
+    streak = 0
     for number, code in enumerate(codes, start=1):
         events.check_cancel()
         events.emit("progress", done=number - 1, total=len(codes), code=code)
@@ -168,14 +188,18 @@ def _download_each(codes, fetch, target_dir, root, what):
             frame = fetch(code)
             paths.write_atomic(Path(target_dir) / ("%s.csv" % code), frame.to_csv(index=False), root)
             saved.append(code)
+            streak = 0
             say("%s %s：%d 行，%s → %s" % (what, code, len(frame), frame["date"].iloc[0], frame["date"].iloc[-1]))
         except events.Cancelled:
             raise
         except Exception as error:                                    # noqa: BLE001
             failures.append(dict(code=code, error=str(error)[:200]))
+            streak += 1
             say("%s %s 失败：%s" % (what, code, str(error)[:200]))
-            if len(failures) >= 5 and not saved:
-                say("连续 5 个失败且没有成功，停止（数据源可能不可用）")
+            # Some listed codes simply have no history at the source (LOF-style 158xxx, delisted
+            # funds); a long unbroken run of failures is what says the source itself is down.
+            if streak >= 25:
+                say("连续 25 个失败，停止（数据源可能不可用）；已完成的部分已保存")
                 break
         time.sleep(PACE_SECONDS)
     events.emit("progress", done=len(codes), total=len(codes))
@@ -212,6 +236,27 @@ def run_refresh_catalog(params, root):
     return summary
 
 
+def run_backtest(params, root):
+    from .engine import runs
+    from .engine.presets import PRESETS
+    spec = PRESETS[params["preset"]] if params.get("preset") else params["spec"]
+    say("回测 %s：%s → %s%s" % (spec["name"], params.get("start") or "默认起点", params.get("end") or "数据末尾",
+                              "，月度多起点" if params.get("sweep") else ""))
+    events.emit("progress", done=0, total=1)
+    summary = runs.run(spec, start=params.get("start"), end=params.get("end"), sweep=bool(params.get("sweep")),
+                       root=root)
+    events.emit("progress", done=1, total=1)
+    m = summary["metrics"]
+    say("区间 %s → %s，样本窗 %s%s" % (summary["start"], summary["end"], "、".join(summary["windows"]),
+                                 "；" + summary["note"] if summary.get("note") else ""))
+    say("年化 %.2f%%，最大回撤 %.2f%%，Sharpe %s" % (100 * (m["cagr"] or 0), 100 * m["max_drawdown"],
+                                                "%.2f" % m["sharpe"] if m["sharpe"] is not None else "—"))
+    if summary.get("sweep"):
+        s = summary["sweep"]["summary"]
+        say("多起点 %d 个：年化中位 %.2f%%，最差回撤 %.2f%%" % (s["runs"], 100 * s["cagr_median"], 100 * s["drawdown_worst"]))
+    return dict(run_id=summary["run_id"])
+
+
 def run_selftest(params, root):
     """Proves the queue end to end without touching the network or the data."""
     events.emit("progress", done=0, total=1)
@@ -236,6 +281,7 @@ RUNNERS = {
     "refresh_universe": run_refresh_universe,
     "refresh_catalog": run_refresh_catalog,
     "selftest": run_selftest,
+    "backtest": run_backtest,
 }
 
 

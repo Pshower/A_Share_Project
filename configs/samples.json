@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "frozen_at": "2026-11-28",
+  "note": "Workbench sample windows. Changing any date is a new protocol entry in doc/workbench_plan_20261128.md §8, never a quiet edit. The web API cannot write this file (src/workbench/paths.py).",
+  "windows": {
+    "dev": {"label": "开发段", "start": "2005-01-01", "end": "2024-12-31",
+            "use": "设计、特征诊断、参数选择、回测都在这里做"},
+    "holdout": {"label": "留出段", "start": "2025-01-01", "end": "2026-11-27",
+                "use": "封存：每个策略规格只能解封一次，必须先有预登记；结果不论好坏都入试验账本"},
+    "forward": {"label": "前向段", "start": "2026-11-30", "end": null,
+                "use": "规则冻结后每天新落地的数据，唯一真正的样本外"}
+  },
+  "contaminated_families": {
+    "cppi_four_legs": "留出段已被触碰：plan_backtest 的 129 起点含 2025-01 之后的起点，P 段另被 4 个起点读过（doc/plan_sensitivity_20261114.md §3）",
+    "e1_price_features": "留出段已被消耗：R 段被 2026-09 的 PPO 训练使用，P 段被 e1_topk 冒烟读过（doc/e1_topk_20261114.md §7）",
+    "allocation_arms": "留出段已被使用：equity_bond_tail 全窗 2014–2026（doc/equity_bond_tail_20261123.md）"
+  }
+}

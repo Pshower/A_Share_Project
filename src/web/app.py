@@ -67,6 +67,12 @@ def create_app(root=ROOT, warm=False):
         from . import execution
         return execution.overview(root)
 
+    @app.get("/api/freshness")
+    def freshness():
+        """Whether each daily product is current, and when its fixed job runs next."""
+        from . import execution
+        return execution.freshness(root)
+
     @app.get("/api/execution/books")
     def execution_books():
         from . import execution

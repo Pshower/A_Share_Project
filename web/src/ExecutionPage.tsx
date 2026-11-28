@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { RefreshCw, Wallet } from 'lucide-react'
 import { api, number, percent } from './api'
 import Chart from './Chart'
+import FreshnessBanner from './Freshness'
 
 type Row = Record<string, any>
 
@@ -135,6 +136,8 @@ export default function ExecutionPage({
           <RefreshCw size={18} className={busy ? 'spin' : ''} />
         </button>
       </div>
+
+      <FreshnessBanner which={section === 'recommend' || section === 'shadow' ? 'shadow' : 'paper'} />
 
       {section === 'books' && (
         <>

@@ -109,6 +109,28 @@ def router(root):
         except KeyError:
             raise ValueError("unknown job %s" % identifier) from None
 
+    # ---- 投资策略 / 策略比较（P2：引擎与预设；页面在 P3/P4） ------------------------------------
+    @api.get("/strategies/presets")
+    def strategy_presets():
+        from src.workbench.engine.presets import PRESETS
+        from src.workbench.engine.spec import spec_hash
+        return [dict(id=key, spec_hash=spec_hash(spec), **spec) for key, spec in PRESETS.items()]
+
+    @api.get("/samples")
+    def sample_windows():
+        from src.workbench import samples
+        return dict(config=samples.config(root), unlocks=samples.unlocks(root))
+
+    @api.get("/backtests")
+    def backtests():
+        from src.workbench.engine import runs
+        return runs.registry(root)
+
+    @api.get("/backtests/{run_id}/nav")
+    def backtest_nav(run_id: str):
+        from src.workbench.engine import runs
+        return runs.nav(run_id, root)
+
     # ---- 特征工程（P5 之前只读：现有配方） ----------------------------------------------------
     @api.get("/features/recipes")
     def feature_recipes():

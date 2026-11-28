@@ -1561,3 +1561,8 @@ a.nav-parent.current {
 .error-banner {
   cursor: pointer;
 }
+
+.fresh-note {
+  margin: -8px 0 16px;
+}
+
