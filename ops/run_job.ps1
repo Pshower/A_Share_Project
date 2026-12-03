@@ -106,10 +106,13 @@ if (-not (Test-Path $Python)) {
                 # 2 (coverage too low, nothing built).  Only 2 stops the chain.  Sina throttled the
                 # evening captures of 2026-12-01..03 into 2/12/36 ready codes, so a low-coverage
                 # capture is retried once after a pause before the day is given up.
+                $began = Get-Date
                 $status = Invoke-Py @('-B', '-m', 'tools.forward_panel', '--end', $Today)
-                if ($status -eq 2) {
-                    Write-Log 'capture coverage too low; retrying once in 20 minutes'
-                    Start-Sleep -Seconds 1200
+                # Retry only a capture that failed fast (circuit tripped early); one that used its
+                # whole 90-minute budget would not fit a second attempt inside the 2-hour task limit.
+                if ($status -eq 2 -and ((Get-Date) - $began).TotalMinutes -lt 30) {
+                    Write-Log 'capture coverage too low; retrying once in 10 minutes'
+                    Start-Sleep -Seconds 600
                     $status = Invoke-Py @('-B', '-m', 'tools.forward_panel', '--end', $Today)
                 }
                 if ($status -eq 1) { Write-Log 'panel built with some codes missing; recording anyway' }

@@ -53,9 +53,15 @@ def write_stock_list(codes, path):
     return path
 
 
+CAPTURE_BUDGET = 5400
+
+
 def capture(codes, end, log=print):
     """Download one clean capture of the pool and return its snapshot directory."""
-    result = download_history(codes, START, end, ["hfq"], allow_network=True)
+    # The default budget (6 s per code, ~30 min for the pool) assumes a healthy endpoint.  Since
+    # 2026-12-01 Sina answers in 1-5 s per request and the adaptive pacer backs off to 25 s on
+    # timeouts, so a full capture needs far longer; the nightly job has a two-hour limit.
+    result = download_history(codes, START, end, ["hfq"], allow_network=True, time_budget=CAPTURE_BUDGET)
     identifier = result["id"]
     directory = HISTORY_DIR / identifier
     ready = [entry["code"] for entry in result["entries"] if entry["status"] == "ready"]

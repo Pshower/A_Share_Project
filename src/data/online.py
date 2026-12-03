@@ -256,7 +256,8 @@ def history_time_budget(codes, bases):
     return min(3600, max(600, len(codes) * len(bases) * 6))
 
 
-def download_history(codes, start, end, bases, *, allow_network=False, root=ROOT, provider=None, resume_id=None, source="sina"):
+def download_history(codes, start, end, bases, *, allow_network=False, root=ROOT, provider=None, resume_id=None, source="sina",
+                     time_budget=None):
     if not allow_network:
         raise ValueError("Explicit network consent required")
     valid_codes(codes)
@@ -286,7 +287,7 @@ def download_history(codes, start, end, bases, *, allow_network=False, root=ROOT
     started = time.monotonic()
     cancelled = False
     total = len(codes) * len(bases)
-    budget = history_time_budget(codes, bases)
+    budget = float(time_budget) if time_budget else history_time_budget(codes, bases)
     deadline = started + budget
     if isinstance(provider, Eastmoney):
         provider.deadline = deadline
