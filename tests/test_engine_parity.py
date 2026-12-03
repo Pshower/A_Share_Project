@@ -201,3 +201,14 @@ def test_an_untouched_preset_reproduces_its_published_window_with_a_label(sandbo
     result = runs.run(PRESETS["cppi_four_legs"], start="2021-02-01", root=sandbox, data=data)
     assert result["preset"] == "cppi_four_legs" and "holdout" in result["windows"]
     assert "复现" in result["note"]
+
+
+def test_a_full_weight_static_book_buys_what_the_cash_covers_instead_of_staying_in_cash():
+    """hs300_hold first reported 0.00%: a 100% target plus slippage and commission never fit."""
+    prices = etf_prices()[["510300"]]
+    spec = validate(PRESETS["hs300_hold"])
+    result = simulate.allocation_share(spec, dict(prices=prices, payouts={"510300": {}}), prices.index[0])
+    bought = [f for f in result["fills"] if f["action"] == "buy"]
+    assert len(bought) == 1 and bought[0]["shares"] % 100 == 0
+    assert 0 <= result["cash"] < float(prices.iloc[0, 0]) * 100 * 1.01 + 10
+    assert result["final"] != pytest.approx(spec["capital"])

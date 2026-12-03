@@ -101,8 +101,19 @@ if (-not (Test-Path $Python)) {
             if ($gate -eq 3) { Write-Log 'market closed; nothing to do'; $status = 0 }
             elseif ($gate -ne 0) { $status = $gate }
             else {
+                # forward_panel exits 0 (complete), 1 (built, some codes missing -- 601059 has been a
+                # known gap since 2026-09; the recorder itself refuses a panel under 90% coverage) or
+                # 2 (coverage too low, nothing built).  Only 2 stops the chain.  Sina throttled the
+                # evening captures of 2026-12-01..03 into 2/12/36 ready codes, so a low-coverage
+                # capture is retried once after a pause before the day is given up.
                 $status = Invoke-Py @('-B', '-m', 'tools.forward_panel', '--end', $Today)
-                if ($status -eq 0) { $status = Invoke-Py @('-B', '-m', 'tools.shadow_run') }
+                if ($status -eq 2) {
+                    Write-Log 'capture coverage too low; retrying once in 20 minutes'
+                    Start-Sleep -Seconds 1200
+                    $status = Invoke-Py @('-B', '-m', 'tools.forward_panel', '--end', $Today)
+                }
+                if ($status -eq 1) { Write-Log 'panel built with some codes missing; recording anyway' }
+                if ($status -eq 0 -or $status -eq 1) { $status = Invoke-Py @('-B', '-m', 'tools.shadow_run') }
             }
         }
     }

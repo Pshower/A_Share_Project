@@ -50,6 +50,12 @@ def wait(seconds, deadline=None):
 
 
 class AdaptivePacer:
+    # A throttle learned during one bad evening must not outlive it.  After 2026-12-01 the interval
+    # sat at its 30 s ceiling for days (recovery needs five successes per 20% step), so the nightly
+    # capture of 297 codes took ~90 s per code and never finished inside its budget.  State whose
+    # clock has been idle longer than this is reset to the starting pace.
+    IDLE_RESET_SECONDS = 3600
+
     def __init__(self, root):
         self.path = root / ".workbench/network.sqlite3"
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -57,6 +63,11 @@ class AdaptivePacer:
             conn.execute("CREATE TABLE IF NOT EXISTS clock (id INTEGER PRIMARY KEY, next REAL)")
             conn.execute("CREATE TABLE IF NOT EXISTS throttle (id INTEGER PRIMARY KEY, interval REAL, cooldown REAL, successes INTEGER)")
             conn.execute("INSERT OR IGNORE INTO throttle VALUES(1,1,0,0)")
+            row = conn.execute("SELECT next FROM clock WHERE id=1").fetchone()
+            _, cooldown, _ = conn.execute("SELECT interval,cooldown,successes FROM throttle WHERE id=1").fetchone()
+            now = time.time()
+            if row and now - max(row[0], cooldown) > self.IDLE_RESET_SECONDS:
+                conn.execute("UPDATE throttle SET interval=1,cooldown=0,successes=0 WHERE id=1")
 
     def acquire(self, deadline=None):
         announced = False

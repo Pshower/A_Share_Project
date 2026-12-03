@@ -131,6 +131,35 @@ def router(root):
         from src.workbench.engine import runs
         return runs.nav(run_id, root)
 
+    @api.get("/strategies")
+    def strategies_list():
+        from src.workbench import strategies
+        return strategies.listing(root)
+
+    @api.post("/strategies/check")
+    def strategies_check(payload: dict = Body(...)):
+        from src.workbench import strategies
+        return strategies.check(payload.get("spec") or {})
+
+    @api.post("/strategies")
+    def strategies_save(payload: dict = Body(...)):
+        from src.workbench import strategies
+        return strategies.save(payload.get("spec") or {}, identifier=payload.get("id"),
+                               copied_from=payload.get("copied_from"), root=root)
+
+    @api.post("/strategies/{identifier}/delete")
+    def strategies_delete(identifier: str):
+        from src.workbench import strategies
+        return strategies.delete(identifier, root)
+
+    @api.get("/strategies/{identifier}/signal")
+    def strategies_signal(identifier: str, capital: float | None = None):
+        from src.workbench import strategies
+        try:
+            return strategies.signal(identifier, capital=capital, root=root)
+        except KeyError:
+            raise ValueError("unknown strategy %s" % identifier) from None
+
     # ---- 特征工程（P5 之前只读：现有配方） ----------------------------------------------------
     @api.get("/features/recipes")
     def feature_recipes():

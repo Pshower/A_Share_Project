@@ -49,6 +49,9 @@ def starts_for(spec, data, start, end, convention):
     if spec["kind"] == "allocation" and spec["trading"]["fidelity"] == "weight":
         index = data["index"].index
         need = int(spec["signal"].get("window", 0)) if spec["signal"]["type"] == "dynamic" else 0
+        # equity_bond_tail judged every arm on the same starts: those that own a full 504-day warmup.
+        if (spec.get("reference") or {}).get("sweep") == "monthly_starts_after_warmup":
+            need = 504
     else:
         index = (data.get("prices") if "prices" in data else data["close"]).index
         need = 0
@@ -56,7 +59,7 @@ def starts_for(spec, data, start, end, convention):
     out = []
     all_index = data["index"].index if "index" in data else index
     for stamp in simulate.month_starts(index):
-        if need and all_index.get_loc(stamp) < need:
+        if need and all_index.get_loc(stamp) < need - 1:
             continue
         out.append(stamp)
     return out

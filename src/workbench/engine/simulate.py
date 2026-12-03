@@ -118,7 +118,20 @@ def allocation_share(spec, data, start, end=None):
                             cash += amount * (1 - slip) - fee
                         else:
                             if amount * (1 + slip) + fee > cash:
-                                continue
+                                if overlay["type"] == "cppi":
+                                    continue          # plan_backtest: a buy that does not fit is skipped
+                                # A target weight of 100% cannot be paid for once slippage and the
+                                # commission are added; shrink to the lots the cash covers instead of
+                                # silently staying in cash (the CPPI path keeps the legacy rule).
+                                fits = int((cash - float(trading["min_commission"])) / (price * (1 + slip)
+                                           * (1 + float(trading["commission"]))) // lot * lot)
+                                delta = fits - units[code]
+                                if delta <= 0:
+                                    continue
+                                amount = delta * price
+                                fee = commission(amount, trading)
+                                if amount * (1 + slip) + fee > cash:
+                                    continue
                             cash -= amount * (1 + slip) + fee
                         fees += fee
                         units[code] += delta
