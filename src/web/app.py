@@ -52,6 +52,10 @@ def create_app(root=ROOT, warm=False):
     async def invalid(request, error):
         return JSONResponse({"error": str(error)}, status_code=409)
 
+    @app.exception_handler(PermissionError)
+    async def forbidden(request, error):
+        return JSONResponse({"error": str(error)}, status_code=409)
+
     @app.get("/api/session")
     def session():
         return dict(token=token)

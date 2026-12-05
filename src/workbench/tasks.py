@@ -82,6 +82,15 @@ def _validate_backtest(params):
             _date(params[key], key)
 
 
+def _validate_robustness(params):
+    run_id = params.get("run_id")
+    if not (isinstance(run_id, str) and run_id.startswith("r_") and run_id[2:].isalnum()):
+        raise ValueError("run_id must be a valid backtest id")
+    bench = params.get("benchmark_id")
+    if bench is not None and not (isinstance(bench, str) and bench.startswith("r_") and bench[2:].isalnum()):
+        raise ValueError("benchmark_id must be a valid backtest id")
+
+
 def _validate_nothing(params):
     if params not in ({}, None):
         raise ValueError("this task takes no parameters")
@@ -95,6 +104,7 @@ TASKS = {
     "refresh_catalog": dict(label="重建标的目录", validate=_validate_nothing),
     "selftest": dict(label="任务队列自检", validate=_validate_nothing),
     "backtest": dict(label="回测", validate=_validate_backtest),
+    "robustness": dict(label="稳健性检验", validate=_validate_robustness),
 }
 
 
@@ -257,6 +267,17 @@ def run_backtest(params, root):
     return dict(run_id=summary["run_id"])
 
 
+def run_robustness(params, root):
+    from . import compare
+    run_id = params["run_id"]
+    say("稳健性检验 %s…" % run_id)
+    events.emit("progress", done=0, total=1)
+    result = compare.robustness(run_id, benchmark_id=params.get("benchmark_id"), root=root)
+    events.emit("progress", done=1, total=1)
+    say("完成：成本敏感性 %d 档，起点平移 %d 档" % (len(result["cost_sensitivity"]), len(result["start_shift"])))
+    return dict(run_id=run_id, benchmark_id=result.get("benchmark_id"))
+
+
 def run_selftest(params, root):
     """Proves the queue end to end without touching the network or the data."""
     events.emit("progress", done=0, total=1)
@@ -282,6 +303,7 @@ RUNNERS = {
     "refresh_catalog": run_refresh_catalog,
     "selftest": run_selftest,
     "backtest": run_backtest,
+    "robustness": run_robustness,
 }
 
 

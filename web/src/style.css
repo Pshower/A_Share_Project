@@ -1642,3 +1642,25 @@ a.nav-parent.current {
     grid-template-columns: 1fr;
   }
 }
+
+/* Compare & Features pages (P4/P5) */
+.two-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  align-items: start;
+}
+.button-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.badge.sample-in {
+  background: #f5f1e7;
+  color: #846a34;
+}
+@media (max-width: 960px) {
+  .two-charts {
+    grid-template-columns: 1fr;
+  }
+}

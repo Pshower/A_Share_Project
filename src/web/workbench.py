@@ -121,15 +121,55 @@ def router(root):
         from src.workbench import samples
         return dict(config=samples.config(root), unlocks=samples.unlocks(root))
 
+    @api.post("/samples/unlock")
+    def sample_unlock(payload: dict = Body(...)):
+        from src.workbench import samples
+        return samples.unlock(
+            spec_hash=str(payload.get("spec_hash") or "").strip(),
+            prereg=str(payload.get("prereg") or "").strip(),
+            strategy=str(payload.get("strategy") or "").strip() or "未命名策略",
+            root=root,
+        )
+
+    @api.get("/trials")
+    def trial_summary():
+        from src.workbench import trials
+        return trials.summary(root=root)
+
     @api.get("/backtests")
     def backtests():
-        from src.workbench.engine import runs
-        return runs.registry(root)
+        from src.workbench import compare
+        return compare.registry_rows(root)
 
     @api.get("/backtests/{run_id}/nav")
     def backtest_nav(run_id: str):
         from src.workbench.engine import runs
         return runs.nav(run_id, root)
+
+    @api.get("/backtests/{run_id}/robustness")
+    def backtest_robustness_get(run_id: str):
+        from src.workbench import compare
+        item = compare.load_run(run_id, root)
+        if item.get("robustness"):
+            return dict(ready=True, **item["robustness"])
+        return dict(ready=False, run_id=run_id)
+
+    @api.post("/backtests/{run_id}/robustness")
+    def backtest_robustness_run(run_id: str, payload: dict = Body(default={})):
+        from src.workbench import compare
+        result = compare.robustness(run_id, benchmark_id=(payload or {}).get("benchmark_id") or None, root=root)
+        return dict(ready=True, **result)
+
+    @api.post("/compare")
+    def compare_runs(payload: dict = Body(...)):
+        from src.workbench import compare
+        return compare.compare(
+            run_ids=payload.get("run_ids") or [],
+            benchmark_id=payload.get("benchmark_id") or None,
+            random_id=payload.get("random_id") or None,
+            with_breakeven=bool(payload.get("with_breakeven")),
+            root=root,
+        )
 
     @api.get("/strategies")
     def strategies_list():
@@ -157,6 +197,14 @@ def router(root):
         from src.workbench import strategies
         try:
             return strategies.signal(identifier, capital=capital, root=root)
+        except KeyError:
+            raise ValueError("unknown strategy %s" % identifier) from None
+
+    @api.get("/strategies/{identifier}/prereg-draft")
+    def strategies_prereg(identifier: str):
+        from src.workbench import compare
+        try:
+            return compare.prereg_draft(identifier, root=root)
         except KeyError:
             raise ValueError("unknown strategy %s" % identifier) from None
 

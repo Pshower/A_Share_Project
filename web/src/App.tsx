@@ -3,7 +3,8 @@ import { Activity, ChartColumn, Database, FlaskConical, Target, Wallet } from 'l
 import ExecutionPage from './ExecutionPage'
 import OverviewPage from './OverviewPage'
 import { CatalogPage, DownloadPage, HealthPage, InstrumentPage, JobsPage } from './DataPages'
-import { ComparePage, FeaturesPage } from './PlannedPages'
+import { CompareRunsPage, DailyForwardPage, RobustnessPage } from './ComparePage'
+import { FeaturesPage } from './PlannedPages'
 import StrategyPage from './StrategyPage'
 import { api } from './api'
 
@@ -25,7 +26,16 @@ const groups: Group[] = [
   },
   { id: 'features', name: '特征工程', icon: FlaskConical, pages: [{ id: 'recipes', name: '特征库' }] },
   { id: 'strategy', name: '投资策略', icon: Target, pages: [{ id: 'list', name: '策略与回测' }] },
-  { id: 'compare', name: '策略比较', icon: ChartColumn, pages: [{ id: 'runs', name: '回测与每日任务' }] },
+  {
+    id: 'compare',
+    name: '策略比较',
+    icon: ChartColumn,
+    pages: [
+      { id: 'runs', name: '回测与并排比较' },
+      { id: 'robustness', name: '稳健性检验' },
+      { id: 'daily', name: '每日任务与前向' },
+    ],
+  },
   {
     id: 'execution',
     name: '执行记录',
@@ -82,8 +92,11 @@ export default function App() {
     else content = <HealthPage fail={fail} />
   } else if (group.id === 'features') content = <FeaturesPage fail={fail} />
   else if (group.id === 'strategy') content = <StrategyPage selected={args[0]} fail={fail} />
-  else if (group.id === 'compare') content = <ComparePage />
-  else if (page.id === 'overview') content = <OverviewPage fail={fail} />
+  else if (group.id === 'compare') {
+    if (page.id === 'robustness') content = <RobustnessPage selected={args[0]} fail={fail} />
+    else if (page.id === 'daily') content = <DailyForwardPage fail={fail} />
+    else content = <CompareRunsPage fail={fail} />
+  } else if (page.id === 'overview') content = <OverviewPage fail={fail} />
   else content = <ExecutionPage key={page.id} section={page.id} fail={fail} />
 
   const activePage = page.hidden ? group.pages[0] : page

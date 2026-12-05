@@ -565,6 +565,7 @@ function Backtests({ row, fail }: { row: Row; fail: Fail }) {
               <th>年换手</th>
               <th>年成本</th>
               <th>多起点</th>
+              <th>比较</th>
             </tr>
           </thead>
           <tbody>
@@ -584,12 +585,17 @@ function Backtests({ row, fail }: { row: Row; fail: Fail }) {
                   <td>{m.turnover_per_year == null ? '—' : number(m.turnover_per_year, 1) + '×'}</td>
                   <td>{percent(m.cost_per_year)}</td>
                   <td>{s ? `${s.runs} 个：中位 ${percent(s.cagr_median)} · 最差回撤 ${percent(s.drawdown_worst)}` : '—'}</td>
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <a href={`#compare/robustness/${r.run_id}`} className="row-link">
+                      稳健性
+                    </a>
+                  </td>
                 </tr>
               )
             })}
             {runs.length === 0 && (
               <tr>
-                <td colSpan={8}>还没有回测结果。</td>
+                <td colSpan={9}>还没有回测结果。</td>
               </tr>
             )}
           </tbody>
