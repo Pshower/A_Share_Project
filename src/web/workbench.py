@@ -208,10 +208,60 @@ def router(root):
         except KeyError:
             raise ValueError("unknown strategy %s" % identifier) from None
 
-    # ---- 特征工程（P5 之前只读：现有配方） ----------------------------------------------------
+    # ---- 特征工程与线性模型（P5） ---------------------------------------------------------------
     @api.get("/features/recipes")
     def feature_recipes():
-        from src.data.feature_definitions import KINDS
-        return [dict(kind=kind, name=name, formula=formula) for kind, (name, formula) in KINDS.items()]
+        from src.workbench import features
+        return features.recipe_catalog()
+
+    @api.get("/features/sets")
+    def feature_sets_list():
+        from src.workbench import features
+        return features.listing(root)
+
+    @api.post("/features/sets")
+    def feature_sets_save(payload: dict = Body(...)):
+        from src.workbench import features
+        return features.save_set(payload.get("spec") or payload, identifier=payload.get("id"), root=root)
+
+    @api.post("/features/sets/{set_id}/delete")
+    def feature_sets_delete(set_id: str):
+        from src.workbench import features
+        return features.delete_set(set_id, root)
+
+    @api.post("/features/diagnose")
+    def feature_diagnose(payload: dict = Body(...)):
+        from src.workbench import features
+        return features.diagnose(
+            dataset_or_id=str(payload.get("dataset") or "").strip(),
+            horizon=int(payload.get("horizon", 20)),
+            start=payload.get("start") or None,
+            end=payload.get("end") or None,
+            feature_names=payload.get("features") or None,
+            root=root,
+        )
+
+    @api.get("/models")
+    def models_list():
+        from src.workbench import models
+        return models.listing(root)
+
+    @api.get("/models/{model_id}")
+    def models_get(model_id: str):
+        from src.workbench import models
+        try:
+            return models.get(model_id, root)
+        except KeyError:
+            raise ValueError("unknown model %s" % model_id) from None
+
+    @api.post("/models/train")
+    def models_train(payload: dict = Body(...)):
+        from src.workbench import models
+        return models.train_linear(payload, root=root)
+
+    @api.post("/models/{model_id}/delete")
+    def models_delete(model_id: str):
+        from src.workbench import models
+        return models.delete(model_id, root)
 
     return api

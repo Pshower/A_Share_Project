@@ -246,6 +246,14 @@ def selection_scores(spec, data):
         from tools import e1_rule
         features = data["features"] if signal["features"] == "all" else list(signal["features"])
         return e1_rule.composite_frame(data["panel"], data["codes"], features)
+    if signal["type"] == "linear":
+        close = data["close"]
+        raw = data.get("model_scores")
+        if raw is None:
+            raise ValueError("线性模型缺少 model_scores（请通过 engine.data.load 加载）")
+        aligned = raw.reindex(index=close.index, columns=close.columns).where(close.notna())
+        # e1_rule.decide ranks smaller scores first; negate predicted return so highest prediction is bought.
+        return -aligned
     if signal["type"] == "random":
         close = data["close"]
         rng = np.random.default_rng(int(signal["seed"]))

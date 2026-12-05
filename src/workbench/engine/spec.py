@@ -14,7 +14,7 @@ import json
 KINDS = ("allocation", "selection")
 FIDELITY = ("share", "weight")
 EXECUTION = ("close", "next_open")
-SIGNALS = {"allocation": ("static", "dynamic"), "selection": ("score", "random", "pool_equal")}
+SIGNALS = {"allocation": ("static", "dynamic"), "selection": ("score", "linear", "random", "pool_equal")}
 DYNAMIC = ("invvol", "minvar", "cvar")
 OVERLAYS = ("none", "cppi")
 
@@ -101,7 +101,11 @@ def validate(spec):
               "选股信号用当日收盘数据算出，只能在次日开盘成交（execution=next_open）")
         if signal["type"] == "score":
             signal.setdefault("features", "all")
-        if signal["type"] == "random":
+        elif signal["type"] == "linear":
+            mid = signal.get("model_id")
+            _need(isinstance(mid, str) and mid.startswith("m_") and len(mid) == 12,
+                  "线性模型信号需要有效的 model_id（先在“特征工程 → 线性模型”训练）")
+        elif signal["type"] == "random":
             signal.setdefault("seed", 0)
     out["signal"] = signal
     out["rebalance"] = rebalance

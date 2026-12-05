@@ -4,7 +4,7 @@ import ExecutionPage from './ExecutionPage'
 import OverviewPage from './OverviewPage'
 import { CatalogPage, DownloadPage, HealthPage, InstrumentPage, JobsPage } from './DataPages'
 import { CompareRunsPage, DailyForwardPage, RobustnessPage } from './ComparePage'
-import { FeaturesPage } from './PlannedPages'
+import { FeatureDiagnosePage, FeatureRecipesPage, FeatureSetsPage, LinearModelsPage } from './FeaturesPage'
 import StrategyPage from './StrategyPage'
 import { api } from './api'
 
@@ -24,7 +24,17 @@ const groups: Group[] = [
       { id: 'instrument', name: '标的详情', hidden: true },
     ],
   },
-  { id: 'features', name: '特征工程', icon: FlaskConical, pages: [{ id: 'recipes', name: '特征库' }] },
+  {
+    id: 'features',
+    name: '特征工程',
+    icon: FlaskConical,
+    pages: [
+      { id: 'recipes', name: '特征库' },
+      { id: 'sets', name: '特征集' },
+      { id: 'diagnose', name: '特征诊断' },
+      { id: 'models', name: '线性模型' },
+    ],
+  },
   { id: 'strategy', name: '投资策略', icon: Target, pages: [{ id: 'list', name: '策略与回测' }] },
   {
     id: 'compare',
@@ -90,8 +100,12 @@ export default function App() {
     else if (page.id === 'download') content = <DownloadPage fail={fail} />
     else if (page.id === 'jobs') content = <JobsPage selected={args[0]} fail={fail} />
     else content = <HealthPage fail={fail} />
-  } else if (group.id === 'features') content = <FeaturesPage fail={fail} />
-  else if (group.id === 'strategy') content = <StrategyPage selected={args[0]} fail={fail} />
+  } else if (group.id === 'features') {
+    if (page.id === 'sets') content = <FeatureSetsPage fail={fail} />
+    else if (page.id === 'diagnose') content = <FeatureDiagnosePage selected={args[0]} fail={fail} />
+    else if (page.id === 'models') content = <LinearModelsPage selected={args[0]} fail={fail} />
+    else content = <FeatureRecipesPage fail={fail} />
+  } else if (group.id === 'strategy') content = <StrategyPage selected={args[0]} fail={fail} />
   else if (group.id === 'compare') {
     if (page.id === 'robustness') content = <RobustnessPage selected={args[0]} fail={fail} />
     else if (page.id === 'daily') content = <DailyForwardPage fail={fail} />

@@ -11,6 +11,7 @@ const SIGNAL_NAMES: Record<string, string> = {
   static: '固定权重',
   dynamic: '估计权重',
   score: '特征打分',
+  linear: '线性模型（Ridge）',
   random: '随机（对照）',
   pool_equal: '全池等权（参照）',
 }
@@ -33,7 +34,7 @@ function summary(spec: Row) {
       .map(([c, w]) => `${c} ${percent(w as number, 0)}`)
       .join(' · ')
   }
-  return `${SIGNAL_NAMES[spec.signal?.type] || ''} · top ${spec.portfolio?.top_k ?? '—'} · ${spec.universe?.dataset}`
+  return `${SIGNAL_NAMES[spec.signal?.type] || ''}${spec.signal?.type === 'linear' && spec.signal?.model_id ? ` ${spec.signal.model_id}` : ''} · top ${spec.portfolio?.top_k ?? '—'} · ${spec.universe?.dataset}`
 }
 
 export default function StrategyPage({ selected, fail }: { selected?: string; fail: Fail }) {
@@ -250,6 +251,8 @@ function Editor({ spec, copiedFrom, onCancel, onSaved, fail }: Row) {
   const [s, setS] = useState<Row>(spec)
   const [check, setCheck] = useState<Row | null>(null)
   const [saving, setSaving] = useState(false)
+  const [modelsList, setModelsList] = useState<Row[]>([])
+  const [featureSets, setFeatureSets] = useState<Row[]>([])
   const set = (path: string[], value: any) => {
     const next = clone(s)
     let node = next
@@ -257,6 +260,13 @@ function Editor({ spec, copiedFrom, onCancel, onSaved, fail }: Row) {
     node[path[path.length - 1]] = value
     setS(next)
   }
+
+  useEffect(() => {
+    api<Row[]>('/models').then(setModelsList).catch(() => {})
+    api<Row[]>('/features/sets')
+      .then((rows) => setFeatureSets(rows.filter((r) => r.built && r.dataset)))
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -307,7 +317,20 @@ function Editor({ spec, copiedFrom, onCancel, onSaved, fail }: Row) {
       ) : (
         <label className="field">
           <span>特征面板（data/clean 下的目录）</span>
-          <input value={s.universe?.dataset || ''} onChange={(e) => set(['universe', 'dataset'], e.target.value)} />
+          {featureSets.length > 0 ? (
+            <select value={s.universe?.dataset || ''} onChange={(e) => set(['universe', 'dataset'], e.target.value)}>
+              {!featureSets.some((f) => f.dataset === s.universe?.dataset) && s.universe?.dataset && (
+                <option value={s.universe.dataset}>{s.universe.dataset}</option>
+              )}
+              {featureSets.map((f) => (
+                <option key={f.id} value={f.dataset}>
+                  {f.name}（{f.dataset}）
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input value={s.universe?.dataset || ''} onChange={(e) => set(['universe', 'dataset'], e.target.value)} />
+          )}
         </label>
       )}
 
@@ -352,13 +375,54 @@ function Editor({ spec, copiedFrom, onCancel, onSaved, fail }: Row) {
         <div className="field-grid">
           <label className="field">
             <span>信号类型</span>
-            <select value={s.signal?.type} onChange={(e) => set(['signal'], e.target.value === 'random' ? { type: 'random', seed: 0 } : { type: e.target.value, features: 'all' })}>
+            <select
+              value={s.signal?.type}
+              onChange={(e) => {
+                const t = e.target.value
+                if (t === 'random') set(['signal'], { type: 'random', seed: 0 })
+                else if (t === 'linear') {
+                  const first = modelsList[0]
+                  const next = clone(s)
+                  next.signal = { type: 'linear', model_id: first?.id || '' }
+                  if (first?.dataset) next.universe = { dataset: first.dataset }
+                  setS(next)
+                } else set(['signal'], { type: t, features: 'all' })
+              }}
+            >
               <option value="score">特征打分（反转方向等权）</option>
+              <option value="linear">线性模型（已训练 Ridge）</option>
               <option value="random">随机（对照）</option>
             </select>
           </label>
           {s.signal?.type === 'random' && <Num label="随机种子" value={s.signal.seed} step="1" onChange={(v: number) => set(['signal', 'seed'], v)} />}
-          <p className="subtle-note">线性模型打分在 P5 加入（需要先有特征集）。</p>
+          {s.signal?.type === 'linear' && (
+            <label className="field">
+              <span>选择线性模型</span>
+              <select
+                value={s.signal.model_id || ''}
+                onChange={(e) => {
+                  const mid = e.target.value
+                  const found = modelsList.find((m) => m.id === mid)
+                  const next = clone(s)
+                  next.signal = { type: 'linear', model_id: mid }
+                  if (found?.dataset) next.universe = { dataset: found.dataset }
+                  setS(next)
+                }}
+              >
+                <option value="">请选择已训练模型…</option>
+                {modelsList.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}（{m.id} · OOS IC {m.oos_ic_mean ?? '—'}）
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {s.signal?.type === 'linear' && modelsList.length === 0 && (
+            <p className="subtle-note">
+              还没有线性模型：请先到 <a href="#features/models">特征工程 → 线性模型</a> 训练。
+            </p>
+          )}
         </div>
       )}
 

@@ -52,7 +52,13 @@ def load(spec, root=ROOT):
         if spec["trading"]["fidelity"] == "share":
             return etf_share_panel(codes, spec.get("include_manual_payouts", False))
         return etf_index_panel(codes, spec.get("include_manual_payouts", False))
-    return selection_panel(spec["universe"]["dataset"], root)
+    panel_data = selection_panel(spec["universe"]["dataset"], root)
+    if (spec.get("signal") or {}).get("type") == "linear":
+        from .. import models
+        mid = spec["signal"]["model_id"]
+        panel_data["model_scores"] = models.load_scores(mid, root)
+        panel_data["model_meta"] = models.get(mid, root)
+    return panel_data
 
 
 def last_date(data):

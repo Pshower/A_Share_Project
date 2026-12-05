@@ -1659,6 +1659,12 @@ a.nav-parent.current {
   background: #f5f1e7;
   color: #846a34;
 }
+.matrix-table th,
+.matrix-table td {
+  padding: 5px 6px;
+  font-size: 11px;
+  white-space: nowrap;
+}
 @media (max-width: 960px) {
   .two-charts {
     grid-template-columns: 1fr;

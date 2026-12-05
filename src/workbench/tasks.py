@@ -91,6 +91,17 @@ def _validate_robustness(params):
         raise ValueError("benchmark_id must be a valid backtest id")
 
 
+def _validate_build_features(params):
+    set_id = params.get("set_id")
+    if not (isinstance(set_id, str) and set_id.startswith("f_") and len(set_id) == 12):
+        raise ValueError("set_id must be a valid feature-set id (f_...)")
+
+
+def _validate_train_linear(params):
+    from . import models
+    models.validate_train_params(params)
+
+
 def _validate_nothing(params):
     if params not in ({}, None):
         raise ValueError("this task takes no parameters")
@@ -105,6 +116,8 @@ TASKS = {
     "selftest": dict(label="任务队列自检", validate=_validate_nothing),
     "backtest": dict(label="回测", validate=_validate_backtest),
     "robustness": dict(label="稳健性检验", validate=_validate_robustness),
+    "build_features": dict(label="生成特征集面板", validate=_validate_build_features),
+    "train_linear": dict(label="训练滚动线性模型", validate=_validate_train_linear),
 }
 
 
@@ -278,6 +291,40 @@ def run_robustness(params, root):
     return dict(run_id=run_id, benchmark_id=result.get("benchmark_id"))
 
 
+def run_build_features(params, root):
+    from . import features
+    set_id = params["set_id"]
+    say("生成特征集 %s…" % set_id)
+
+    def _prog(done, total, detail):
+        events.check_cancel()
+        events.emit("progress", done=done, total=total, detail=detail)
+
+    info = features.build_set(set_id, root=root, progress=_prog, force=bool(params.get("force")))
+    say("完成：%s（%d 只 × %d 特征，覆盖率 %.1f%%）" % (
+        info["dataset"], info["n_codes"], info["n_features"], 100 * (info.get("coverage") or 0)
+    ))
+    return info
+
+
+def run_train_linear(params, root):
+    from . import models
+    say("训练滚动线性模型：%s…" % params.get("name"))
+
+    def _prog(done, total, detail):
+        events.check_cancel()
+        events.emit("progress", done=done, total=total, detail=detail)
+
+    meta = models.train_linear(params, root=root, progress=_prog)
+    say("完成：%s（OOS IC %s，NW t %s，%d 期滚动）" % (
+        meta["id"],
+        "%.4f" % meta["oos_ic_mean"] if meta["oos_ic_mean"] is not None else "—",
+        "%.2f" % meta["oos_ic_nw_t"] if meta["oos_ic_nw_t"] is not None else "—",
+        len(meta["periods"]),
+    ))
+    return dict(model_id=meta["id"], oos_ic_mean=meta["oos_ic_mean"], oos_ic_nw_t=meta["oos_ic_nw_t"])
+
+
 def run_selftest(params, root):
     """Proves the queue end to end without touching the network or the data."""
     events.emit("progress", done=0, total=1)
@@ -304,6 +351,8 @@ RUNNERS = {
     "selftest": run_selftest,
     "backtest": run_backtest,
     "robustness": run_robustness,
+    "build_features": run_build_features,
+    "train_linear": run_train_linear,
 }
 
 

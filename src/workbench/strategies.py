@@ -155,11 +155,18 @@ def signal(identifier, capital=None, root=ROOT):
         from tools import shadow_run
         forward = shadow_run.latest_panel()
         source_note = None
-        if forward is not None and age > 5:
+        if forward is not None and age > 5 and spec["signal"]["type"] in ("score", "linear"):
             try:
                 fresh = engine_data.selection_panel(str(forward), root)
                 fresh_last = pd.Timestamp(fresh["close"].index.max())
                 if fresh_last > last:
+                    if spec["signal"]["type"] == "linear" and data.get("model_meta"):
+                        from . import models
+                        preds = models.score_panel_with_weights(
+                            fresh["panel"], fresh["codes"], data["model_meta"]["last_weights"]
+                        )
+                        fresh["model_scores"] = preds
+                        fresh["model_meta"] = data["model_meta"]
                     data, last = fresh, fresh_last
                     age = int(np.busday_count(last.date(), pd.Timestamp.now().date()))
                     out.update(data_date=str(last.date()), sessions_behind=age, stale=age > 1)
@@ -173,8 +180,10 @@ def signal(identifier, capital=None, root=ROOT):
                               buffer=spec["portfolio"].get("buffer"))
         from src.web.execution import names
         lookup = names(root)
+        is_linear = spec["signal"]["type"] == "linear"
         out.update(score_date=str(pd.Timestamp(day).date()),
-                   names=[dict(rank=i + 1, code=code, name=lookup.get(code, ""), score=round(float(score.loc[day, code]), 4))
+                   names=[dict(rank=i + 1, code=code, name=lookup.get(code, ""),
+                               score=round(float(-score.loc[day, code] if is_linear else score.loc[day, code]), 4))
                           for i, code in enumerate(book)])
         if source_note:
             out["note"] = source_note

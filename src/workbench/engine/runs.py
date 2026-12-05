@@ -72,7 +72,10 @@ def run(spec, start=None, end=None, sweep=False, root=ROOT, use_cache=True, data
     reference = (spec.get("reference") or {}) if preset else {}
     data = data or engine_data.load(spec, root)
     last = engine_data.last_date(data)
-    start = pd.Timestamp(start or reference.get("start") or "2016-01-04")
+    default_start = reference.get("start")
+    if not default_start and data.get("model_meta"):
+        default_start = data["model_meta"].get("oos_start")
+    start = pd.Timestamp(start or default_start or "2016-01-04")
     end = pd.Timestamp(end or reference.get("end") or last)
     end = min(end, last)
     note = None

@@ -13,7 +13,8 @@ from src.data.preprocess import ROOT
 
 # Relative to the project root.  Anything else -- in particular reports/account and reports/shadow
 # -- is refused.
-WRITABLE = ("data", "configs/features", "configs/strategies", "reports/runs/backtests", ".workbench")
+WRITABLE = ("data", "configs/features", "configs/strategies", "reports/runs/backtests",
+            "reports/runs/models", ".workbench")
 FORBIDDEN = ("reports/account", "reports/shadow")
 # Files the workbench may extend but never rewrite: the trial ledger's automatic appendix.
 APPEND_ONLY = ("doc/trial_ledger.md",)
