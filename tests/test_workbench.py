@@ -174,3 +174,30 @@ def test_starting_a_job_needs_the_session_token(mini):
     bad = client.post("/api/jobs", json=dict(kind="download_etfs", params={"codes": []}),
                       headers={"x-csrf-token": token})
     assert bad.status_code == 409
+
+
+def test_bars_quality_detects_missing_sessions_and_split_suspects(mini):
+    (mini / "data/online/calendar").mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(dict(trade_date=["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"])).to_csv(
+        mini / "data/online/calendar/trade_dates.csv", index=False)
+    # Write a 1:2 split on 2024-01-05 and skip 2024-01-04
+    pd.DataFrame(dict(date=["2024-01-02", "2024-01-03", "2024-01-05"], close=[4.0, 4.0, 2.0])).to_csv(
+        mini / "data/online/fund/hist_510300.csv", index=False)
+    catalog.build(mini, force=True)
+    loaded = bars.load(mini, "etf", "510300")
+    q = loaded["quality"]
+    assert q["checked_calendar"] is True
+    assert q["missing_sessions"] == 1 and q["missing_sample"] == ["2024-01-04"]
+    assert len(q["split_suspects"]) == 1 and q["split_suspects"][0]["date"] == "2024-01-05"
+
+
+def test_incremental_stock_update_groups_from_last_plus_one(mini):
+    catalog.build(mini, force=True)
+    # 000001 ends 2024-01-04; 600000 has no data yet
+    groups, skipped = tasks.plan_incremental_groups(["000001", "600000"], end="2024-01-10", root=mini)
+    assert skipped == 0
+    assert groups["2024-01-05"] == ["000001"]
+    assert groups["2017-01-01"] == ["600000"]
+    # Already up-to-date code is skipped
+    groups2, skipped2 = tasks.plan_incremental_groups(["000001"], end="2024-01-04", root=mini)
+    assert skipped2 == 1 and groups2 == {}

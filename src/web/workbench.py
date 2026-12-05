@@ -73,6 +73,15 @@ def router(root):
             codes = [line.strip()[-6:] for line in hs300.read_text(encoding="utf-8").splitlines() if line.strip()]
             out.append(dict(id="hs300", type="stock", name="沪深300 成分（2026-06-29）", codes=codes))
         rows = catalog.get(root)["instruments"]
+        stale_stocks = [
+            r["code"] for r in rows
+            if r["type"] == "stock" and r["has_data"] and (r.get("last") or "") < "2025-01-01"
+            and not str(r["code"]).startswith(("92", "8", "4"))
+        ]
+        if stale_stocks:
+            out.append(dict(id="stocks_stale_2025", type="stock",
+                            name="缺 2025 年后数据的 A 股（前 500 只，支持增量）",
+                            codes=stale_stocks[:500]))
         missing_etf = [r["code"] for r in rows if r["type"] == "etf" and not r["has_data"]]
         out.append(dict(id="etf_missing", type="etf", name="还没有数据的 ETF", codes=missing_etf[:2000]))
         out.append(dict(id="etf_core", type="etf", name="方案四腿 + 货币/黄金/债券",

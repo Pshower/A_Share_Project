@@ -64,6 +64,16 @@ def _validate_stocks(params):
         raise ValueError("bases must be a non-empty subset of ['hfq', 'unadjusted']")
 
 
+def _validate_stocks_incremental(params):
+    _codes(params)
+    if params.get("end"):
+        _date(params["end"], "end")
+    bases = params.get("bases")
+    if not isinstance(bases, list) or not bases or not set(bases) <= {"hfq", "unadjusted"} \
+            or len(set(bases)) != len(bases):
+        raise ValueError("bases must be a non-empty subset of ['hfq', 'unadjusted']")
+
+
 def _validate_codes_only(params):
     _codes(params, limit=2000)
 
@@ -109,6 +119,7 @@ def _validate_nothing(params):
 
 TASKS = {
     "download_stocks": dict(label="下载 A 股日线", validate=_validate_stocks),
+    "update_stocks_incremental": dict(label="增量更新 A 股到今天", validate=_validate_stocks_incremental),
     "download_etfs": dict(label="下载 ETF 日线", validate=_validate_codes_only),
     "download_indices": dict(label="下载指数日线", validate=_validate_codes_only),
     "refresh_universe": dict(label="刷新标的列表（A 股与 ETF）", validate=_validate_nothing),
@@ -176,6 +187,69 @@ def run_download_stocks(params, root):
     events.emit("progress", done=len(codes), total=len(codes))
     _rebuild_catalog(root)
     return dict(saved=saved, failed=failed, snapshots=snapshots)
+
+
+def plan_incremental_groups(codes, end, root=ROOT, fallback_start="2017-01-01"):
+    """Group stock codes by their next missing date (last + 1 day), skipping already-current ones."""
+    from . import catalog
+    end_ts = pd.Timestamp(end)
+    by_code = {
+        row["code"]: row.get("last")
+        for row in catalog.get(root)["instruments"]
+        if row["type"] == "stock"
+    }
+    groups: dict[str, list[str]] = {}
+    skipped = 0
+    for code in codes:
+        last = by_code.get(code)
+        if last:
+            next_day = pd.Timestamp(last) + pd.Timedelta(days=1)
+            if next_day > end_ts:
+                skipped += 1
+                continue
+            start_str = str(next_day.date())
+        else:
+            start_str = fallback_start
+        groups.setdefault(start_str, []).append(code)
+    return dict(sorted(groups.items())), skipped
+
+
+def run_update_stocks_incremental(params, root):
+    from src.data import online
+    codes, bases = params["codes"], params["bases"]
+    end = params.get("end") or str(pd.Timestamp.now().date())
+    groups, skipped = plan_incremental_groups(codes, end, root=root)
+    say("增量更新 %d 只 A 股至 %s：跳过已最新 %d 只，分 %d 个起点组" % (len(codes), end, skipped, len(groups)))
+    if not groups:
+        events.emit("progress", done=len(codes), total=len(codes))
+        return dict(saved=0, failed=0, skipped=skipped, snapshots=[])
+    saved = failed = done = skipped
+    snapshots = []
+    for start_str, group_codes in groups.items():
+        batches = [group_codes[i:i + STOCK_BATCH] for i in range(0, len(group_codes), STOCK_BATCH)]
+        for batch in batches:
+            events.check_cancel()
+            say("增量段 %s → %s：%d 只（%s）" % (start_str, end, len(batch), "+".join(bases)))
+            events.emit("progress", done=done, total=len(codes))
+            try:
+                result = online.download_history(batch, start_str, end, bases, allow_network=True, root=root,
+                                                 source="sina")
+            except events.Cancelled:
+                raise
+            except Exception as error:                                # noqa: BLE001
+                say("  批次失败：%s" % error)
+                failed += len(batch) * len(bases)
+                done += len(batch)
+                continue
+            ready = sum(entry["status"] == "ready" for entry in result["entries"])
+            saved += ready
+            failed += len(result["entries"]) - ready
+            snapshots.append(result["id"])
+            done += len(batch)
+            say("  快照 %s：成功 %d，失败 %d" % (result["id"], ready, len(result["entries"]) - ready))
+    events.emit("progress", done=len(codes), total=len(codes))
+    _rebuild_catalog(root)
+    return dict(saved=saved, failed=failed, skipped=skipped, snapshots=snapshots)
 
 
 def _fetch_etf(code):
@@ -344,6 +418,7 @@ def _rebuild_catalog(root):
 
 RUNNERS = {
     "download_stocks": run_download_stocks,
+    "update_stocks_incremental": run_update_stocks_incremental,
     "download_etfs": run_download_etfs,
     "download_indices": run_download_indices,
     "refresh_universe": run_refresh_universe,

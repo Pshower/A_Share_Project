@@ -227,12 +227,20 @@ export function CatalogPage({ fail }: { fail: Fail }) {
 
 function downloadOne(row: Row, fail: Fail) {
   const today = new Date().toISOString().slice(0, 10)
-  if (row.type === 'stock')
+  if (row.type === 'stock') {
+    if (row.has_data && row.last) {
+      return submitJob(
+        'update_stocks_incremental',
+        { codes: [row.code], end: today, bases: ['unadjusted', 'hfq'] },
+        fail,
+      )
+    }
     return submitJob(
       'download_stocks',
       { codes: [row.code], start: '2017-01-01', end: today, bases: ['unadjusted', 'hfq'] },
       fail,
     )
+  }
   if (row.type === 'etf') return submitJob('download_etfs', { codes: [row.code] }, fail)
   if (row.type === 'index') return submitJob('download_indices', { codes: [row.code] }, fail)
 }
@@ -369,6 +377,83 @@ export function InstrumentPage({ kind, code, fail }: { kind: string; code: strin
         {bars && <KChart data={bars as any} />}
       </section>
 
+      {bars?.quality && (
+        <section className="section">
+          <div className="section-heading">
+            <h2>数据质量检查</h2>
+            <span>复用 plan_backtest 简单拆分比例识别与本地交易日历</span>
+          </div>
+          <div className="stats-band">
+            <div className="stat">
+              <span>缺失交易日</span>
+              <strong className={bars.quality.missing_sessions > 0 ? 'positive' : ''}>
+                {bars.quality.checked_calendar ? number(bars.quality.missing_sessions) : '—'}
+              </strong>
+              <small>
+                {bars.quality.checked_calendar
+                  ? bars.quality.missing_sessions > 0
+                    ? `示例：${(bars.quality.missing_sample || []).slice(0, 3).join('、')}`
+                    : '区间内与交易日历一致'
+                  : '非 A 股日历标的'}
+              </small>
+            </div>
+            <div className="stat">
+              <span>单日异常波动</span>
+              <strong className={bars.quality.extreme_count > 0 ? 'positive' : ''}>
+                {number(bars.quality.extreme_count)}
+              </strong>
+              <small>超过常规涨跌停阈值次数</small>
+            </div>
+            <div className="stat">
+              <span>疑似拆分跳变</span>
+              <strong className={(bars.quality.split_suspects || []).length > 0 ? 'positive' : ''}>
+                {number((bars.quality.split_suspects || []).length)}
+              </strong>
+              <small>仅在不复权序列上检测（1/2, 1/3 等简单比）</small>
+            </div>
+            <div className="stat">
+              <span>无效 OHLC / 零成交量</span>
+              <strong>
+                {number(bars.quality.invalid_ohlc)} / {number(bars.quality.zero_volume)}
+              </strong>
+              <small>高低倒挂或价格 ≤ 0 / 停牌零量</small>
+            </div>
+          </div>
+          {((bars.quality.split_suspects || []).length > 0 || (bars.quality.extreme_moves || []).length > 0) && (
+            <details className="subtle-note">
+              <summary>展开异常明细（拆分疑点 / 单日大幅波动）</summary>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>类别</th>
+                      <th>日期</th>
+                      <th>数值</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(bars.quality.split_suspects || []).map((x: Row, i: number) => (
+                      <tr key={`sp-${i}`}>
+                        <td><span className="badge warn-badge">疑似拆分</span></td>
+                        <td className="mono">{x.date}</td>
+                        <td className="mono">价格比 {x.ratio}</td>
+                      </tr>
+                    ))}
+                    {(bars.quality.extreme_moves || []).map((x: Row, i: number) => (
+                      <tr key={`ex-${i}`}>
+                        <td><span className="badge">异常波动</span></td>
+                        <td className="mono">{x.date}</td>
+                        <td className="mono">{(x.ret * 100).toFixed(2)}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          )}
+        </section>
+      )}
+
       {info && info.sources?.length > 0 && (
         <section className="section">
           <div className="section-heading">
@@ -502,8 +587,21 @@ export function DownloadPage({ fail }: { fail: Fail }) {
         )}
         {kind !== 'stock' && <p className="subtle-note">ETF 与指数下载全部可得历史（开高低收 + 成交量）。</p>}
         <div className="form-actions">
-          <button className="primary" onClick={submit} disabled={!parsed.length || (kind === 'stock' && !bases.length)}>
-            <Play size={15} /> 开始下载
+          {kind === 'stock' && (
+            <button
+              className="primary"
+              onClick={() => {
+                if (!parsed.length) return fail(new Error('请填写至少一个六位代码'))
+                return submitJob('update_stocks_incremental', { codes: parsed, end, bases }, fail)
+              }}
+              disabled={!parsed.length || !bases.length}
+              title="按目录中每只股票的最后日期 +1 天起补齐到结束日期，不重下全历史"
+            >
+              <Play size={15} /> 增量更新到 {end}
+            </button>
+          )}
+          <button className={kind === 'stock' ? '' : 'primary'} onClick={submit} disabled={!parsed.length || (kind === 'stock' && !bases.length)}>
+            <Play size={15} /> {kind === 'stock' ? '全区间下载' : '开始下载'}
           </button>
           <button
             onClick={() => submitJob('refresh_universe', {}, fail)}
