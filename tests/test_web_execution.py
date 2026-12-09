@@ -261,3 +261,20 @@ def test_the_overview_reads_job_history_and_survives_its_absence(tmp_path):
 
 def test_a_drawdown_series_starts_from_the_capital_not_the_first_nav():
     assert execution._drawdowns([90.0, 100.0, 95.0, 120.0], 100.0) == [-0.1, 0.0, -0.05, 0.0]
+
+
+def test_overview_short_term_volatility_reports_quantile_active_gap_and_leg_er():
+    view = execution.overview(ROOT)
+    vol = view.get("volatility")
+    assert vol is not None
+    assert vol["window_days"] >= 1
+    hist = vol["historical"]
+    assert hist is not None
+    assert 0.0 <= hist["percentile"] <= 1.0
+    assert hist["p1"] <= hist["p5"] <= hist["p50"] <= hist["p95"]
+    assert hist["status"] in ("normal", "watch", "alert")
+    assert vol["static_return"] is not None and vol["active_gap"] is not None
+    assert len(vol["legs"]) == 4
+    for leg in vol["legs"]:
+        assert 0.0 <= leg["er"] <= 1.0
+        assert leg["vol_20"] > 0

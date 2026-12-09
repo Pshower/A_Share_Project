@@ -380,6 +380,167 @@ def _expected_last_session(today=None):
         return None
 
 
+def _short_term_volatility(root, paper, backtest):
+    """Short-term fluctuation diagnostics: historical quantile, sigma, static gap & 4-leg ER."""
+    if not paper.get("opened") or not paper.get("dates"):
+        return None
+    try:
+        import math
+        import numpy as np
+        import pandas as pd
+
+        fund_dir = Path(root) / "data" / "online" / "fund"
+        leg_series = {}
+        for leg in STRATEGY["legs"]:
+            code = leg["code"]
+            path = fund_dir / ("hist_%s.csv" % code)
+            if not path.exists():
+                continue
+            df = pd.read_csv(path, encoding="utf-8-sig")
+            df["date"] = pd.to_datetime(df["date"])
+            s = pd.Series(df["close"].astype(float).to_numpy(), index=df["date"]).sort_index().dropna()
+            leg_series[code] = s
+
+        first_str, last_str = paper["first"], paper["last"]
+        first_ts, last_ts = pd.Timestamp(first_str), pd.Timestamp(last_str)
+        # Count actual trading sessions between first and last using the primary ETF cache if present
+        ref = leg_series.get("510300")
+        if ref is None and leg_series:
+            ref = next(iter(leg_series.values()))
+        if ref is not None:
+            elapsed = int(len(ref.loc[first_ts:last_ts]) - 1)
+        else:
+            elapsed = max(len(paper["dates"]) - 1, 1)
+        elapsed = max(elapsed, 1)
+
+        # Evaluate since-start while <= 60 sessions; switch to trailing 20 sessions once older
+        if elapsed <= 60 or len(paper["navs"]) <= 21:
+            horizon = elapsed
+            window_label = "开账至今（%d 个交易日）" % horizon
+            current_return = float(paper["total_return"])
+            win_start_ts = first_ts
+        else:
+            horizon = 20
+            window_label = "近 20 个交易日"
+            current_return = float(paper["navs"][-1] / paper["navs"][-21] - 1.0)
+            win_start_ts = pd.Timestamp(paper["dates"][-21])
+
+        # 1. Historical同期限分布 & sigma from the sealed backtest book
+        hist = None
+        if backtest.get("opened") and len(backtest.get("navs") or []) > horizon + 30:
+            bt_s = pd.Series([float(v) for v in backtest["navs"]])
+            bt_daily = bt_s.pct_change().dropna()
+            daily_vol = float(bt_daily.std(ddof=1)) if len(bt_daily) > 2 else 0.0
+            ann_vol = daily_vol * math.sqrt(242)
+            horizon_sigma = daily_vol * math.sqrt(horizon)
+            rolling = (bt_s / bt_s.shift(horizon) - 1.0).dropna()
+            if len(rolling) >= 20:
+                qs = np.percentile(rolling, [1, 5, 10, 50, 95])
+                pct_rank = float((rolling <= current_return).mean())
+                z_score = float(current_return / horizon_sigma) if horizon_sigma > 0 else None
+                drawdown = float(paper.get("drawdown") or 0.0)
+                if pct_rank < 0.01 or drawdown <= -0.07:
+                    status, status_label = "alert", "异常偏弱（需排查）"
+                elif pct_rank < 0.05 or (z_score is not None and z_score <= -2.0):
+                    status, status_label = "watch", "偏弱（接近历史 P5）"
+                else:
+                    status, status_label = "normal", "正常波动区间"
+                hist = dict(
+                    samples=int(len(rolling)),
+                    ann_vol=round(ann_vol, 4),
+                    horizon_sigma=round(horizon_sigma, 4),
+                    z_score=round(z_score, 2) if z_score is not None else None,
+                    percentile=round(pct_rank, 4),
+                    p1=round(float(qs[0]), 4),
+                    p5=round(float(qs[1]), 4),
+                    p10=round(float(qs[2]), 4),
+                    p50=round(float(qs[3]), 4),
+                    p95=round(float(qs[4]), 4),
+                    worst=round(float(rolling.min()), 4),
+                    status=status,
+                    status_label=status_label,
+                )
+
+        # 2. Active deviation vs static buy-and-hold of initial opening trades (separates market vs CPPI whipsaw)
+        static_return = active_gap = whipsaw_est = None
+        trades_path = Path(root) / "reports" / "account" / "paper" / "trades.jsonl"
+        all_trades = _read(trades_path)
+        if all_trades and leg_series:
+            open_date = all_trades[0].get("date")
+            open_trades = [t for t in all_trades if t.get("date") == open_date and t.get("action") == "buy"]
+            later_fees = sum(float(t.get("fee", 0.0)) for t in all_trades if t.get("date") != open_date)
+            capital = float(paper["capital"])
+            if open_trades and all(t["code"] in leg_series for t in open_trades):
+                bh_pnl = 0.0
+                for t in open_trades:
+                    s = leg_series[t["code"]]
+                    s_to = s.loc[:last_ts]
+                    if s_to.empty:
+                        bh_pnl = None
+                        break
+                    px_now = float(s_to.iloc[-1])
+                    bh_pnl += float(t["shares"]) * (px_now - float(t["price"])) - float(t.get("fee", 0.0))
+                if bh_pnl is not None and capital > 0:
+                    static_return = round(bh_pnl / capital, 4)
+                    active_gap = round(float(paper["total_return"]) - static_return, 4)
+                    whipsaw_est = round(active_gap + later_fees / capital, 4)
+
+        # 3. Four legs: realized vol, own 1y vol quantile, Vol10/Vol60 ratio, and Efficiency Ratio (ER)
+        leg_rows = []
+        for leg in STRATEGY["legs"]:
+            code, name = leg["code"], leg["name"]
+            s = leg_series.get(code)
+            if s is None:
+                continue
+            s_to = s.loc[:last_ts]
+            if len(s_to) < 25:
+                continue
+            log_r = np.log(s_to / s_to.shift(1)).dropna()
+            vol20_series = log_r.rolling(20).std(ddof=0) * math.sqrt(242)
+            vol20 = float(vol20_series.iloc[-1]) if len(vol20_series) and np.isfinite(vol20_series.iloc[-1]) else None
+            vol10 = float(log_r.iloc[-10:].std(ddof=0) * math.sqrt(242)) if len(log_r) >= 10 else None
+            vol60 = float(log_r.iloc[-60:].std(ddof=0) * math.sqrt(242)) if len(log_r) >= 60 else None
+            vol_ratio = round(vol10 / vol60, 2) if (vol10 and vol60 and vol60 > 0) else None
+            recent_v = vol20_series.dropna().iloc[-252:]
+            vol_pct = round(float((recent_v <= vol20).mean()), 3) if (vol20 is not None and len(recent_v) >= 20) else None
+
+            win_s = s_to.loc[win_start_ts:]
+            if len(win_s) < 3:
+                win_s = s_to.iloc[-min(len(s_to), 21):]
+            ret_win = float(win_s.iloc[-1] / win_s.iloc[0] - 1.0)
+            path_len = float(win_s.diff().abs().sum())
+            er = float(abs(win_s.iloc[-1] - win_s.iloc[0]) / path_len) if path_len > 0 else None
+            if er is None:
+                regime_tag = "—"
+            elif er < 0.20:
+                regime_tag = "强震荡（锯齿高发）"
+            elif er < 0.45:
+                regime_tag = "温和震荡"
+            else:
+                regime_tag = "单边趋势"
+            leg_rows.append(dict(
+                code=code, name=name, ret=round(ret_win, 4),
+                vol_20=round(vol20, 4) if vol20 is not None else None,
+                vol_pct=vol_pct, vol_ratio=vol_ratio,
+                er=round(er, 3) if er is not None else None,
+                regime=regime_tag,
+            ))
+
+        return dict(
+            as_of=last_str,
+            window_days=horizon,
+            window_label=window_label,
+            current_return=round(current_return, 4),
+            historical=hist,
+            static_return=static_return,
+            active_gap=active_gap,
+            whipsaw_est=whipsaw_est,
+            legs=leg_rows,
+        )
+    except Exception:                                              # noqa: BLE001 - presentational
+        return None
+
+
 def overview(root):
     """Strategy performance, today's allocation and today's stock list, in one read."""
     paper = _book_summary(root, "paper", "前向模拟：每天按收盘价自动落账，是这套方案唯一的样本外记录")
@@ -424,8 +585,9 @@ def overview(root):
     expected = _expected_last_session()
     stale = [label for label, last in (("模拟盘", paper.get("last")), ("股票影子", stocks["panel_date"]))
              if expected and last and str(last) < expected]
+    volatility = _short_term_volatility(root, paper, backtest)
     return dict(strategy=STRATEGY, regime=regime, paper=paper, backtest=backtest,
-                allocation=allocation, stocks=stocks,
+                volatility=volatility, allocation=allocation, stocks=stocks,
                 freshness=dict(expected_session=expected, paper_last=paper.get("last"),
                                shadow_last=stocks["panel_date"], stale=stale, jobs=_jobs(root)),
                 stopped=[dict(name="四变体 A/B/C/D", since="2026-11-28",

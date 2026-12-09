@@ -44,6 +44,7 @@ export default function OverviewPage({ fail }: { fail: (error: unknown) => void 
   const stocks = data?.stocks || {}
   const fresh = data?.freshness || {}
   const regime = data?.regime || null
+  const vol = data?.volatility || null
   const legNames: Record<string, string> = Object.fromEntries(
     (strategy.legs || []).map((leg: Row) => [leg.code, leg.name]),
   )
@@ -147,6 +148,113 @@ export default function OverviewPage({ fail }: { fail: (error: unknown) => void 
             </div>
             <p className="subtle-note">{backtest.note}。{paper.note}。</p>
           </section>
+
+          {vol && (
+            <section className="section">
+              <div className="section-heading">
+                <h2>短期波动监控（{vol.window_label}）</h2>
+                <span>
+                  {vol.historical ? (
+                    <span
+                      className={
+                        'status ' +
+                        (vol.historical.status === 'alert'
+                          ? 'status-failed'
+                          : vol.historical.status === 'watch'
+                            ? 'status-queued'
+                            : 'status-done')
+                      }
+                    >
+                      {vol.historical.status_label}
+                    </span>
+                  ) : (
+                    `截至 ${vol.as_of}`
+                  )}
+                </span>
+              </div>
+              <div className="stats-band">
+                <div className="stat">
+                  <span>同期限历史分位</span>
+                  <strong>
+                    {vol.historical ? `P${(vol.historical.percentile * 100).toFixed(1)}` : '—'}
+                  </strong>
+                  <small>
+                    {vol.historical
+                      ? `历史 ${vol.historical.samples} 个窗口：P5 ${signed(vol.historical.p5)} / 中位 ${signed(vol.historical.p50)}`
+                      : '回测样本不足'}
+                  </small>
+                </div>
+                <div className="stat">
+                  <span>波动率归一化（σ 倍数）</span>
+                  <strong className={tone(vol.historical?.z_score)}>
+                    {vol.historical?.z_score == null
+                      ? '—'
+                      : `${vol.historical.z_score > 0 ? '+' : ''}${vol.historical.z_score.toFixed(2)}σ`}
+                  </strong>
+                  <small>
+                    {vol.historical
+                      ? `同窗 1σ = ±${percent(vol.historical.horizon_sigma)}（年化波动 ${percent(vol.historical.ann_vol)}）`
+                      : '—'}
+                  </small>
+                </div>
+                <div className="stat">
+                  <span>相对静态持仓偏离</span>
+                  <strong className={tone(vol.active_gap)}>{signed(vol.active_gap)}</strong>
+                  <small>
+                    {vol.static_return == null
+                      ? '—'
+                      : `建仓不动 ${signed(vol.static_return)} · 锯齿估算 ${signed(vol.whipsaw_est)}`}
+                  </small>
+                </div>
+                <div className="stat">
+                  <span>历史同窗最差</span>
+                  <strong>{vol.historical ? signed(vol.historical.worst) : '—'}</strong>
+                  <small>{vol.historical ? `P1 ${signed(vol.historical.p1)} · 跌破 P5 再排查` : '—'}</small>
+                </div>
+              </div>
+              {(vol.legs || []).length > 0 && (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>标的</th>
+                        <th>区间涨跌</th>
+                        <th>20 日年化波动</th>
+                        <th>近 1 年波动分位</th>
+                        <th>短长波比（10/60）</th>
+                        <th>效率比 ER（0=拉锯 1=趋势）</th>
+                        <th>行情状态</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {vol.legs.map((row: Row) => (
+                        <tr key={row.code}>
+                          <td>
+                            <span className="mono">{row.code}</span> {row.name}
+                          </td>
+                          <td className={tone(row.ret)}>{signed(row.ret)}</td>
+                          <td>{percent(row.vol_20)}</td>
+                          <td>{row.vol_pct == null ? '—' : `P${(row.vol_pct * 100).toFixed(0)}`}</td>
+                          <td className={row.vol_ratio != null && row.vol_ratio >= 1.3 ? 'positive' : ''}>
+                            {row.vol_ratio == null ? '—' : `${row.vol_ratio.toFixed(2)}×`}
+                          </td>
+                          <td className="mono">{row.er == null ? '—' : row.er.toFixed(2)}</td>
+                          <td>
+                            <span className={'badge ' + (row.er != null && row.er < 0.2 ? 'warn-badge' : '')}>
+                              {row.regime}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="subtle-note">
+                效率比 ER = |净涨跌| ÷ 每日绝对涨跌之和。ER &lt; 0.20 表示原地剧烈拉锯，是 CPPI 锯齿费最高的环境；同期限分位未破 P5 前一般视为正常噪音。
+              </p>
+            </section>
+          )}
 
           <section className="section">
             <div className="section-heading">

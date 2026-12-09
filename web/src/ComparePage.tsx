@@ -980,6 +980,7 @@ export function DailyForwardPage({ fail }: { fail: Fail }) {
   const paper = overview?.paper || {}
   const stocks = overview?.stocks || {}
   const fresh = overview?.freshness || {}
+  const vol = overview?.volatility || null
   const windows = samplesData?.config?.windows || {}
   const unlocks: Row[] = samplesData?.unlocks || []
   const customStrats = strats.filter((s) => !s.preset)
@@ -1025,16 +1026,23 @@ export function DailyForwardPage({ fail }: { fail: Fail }) {
             </small>
           </div>
           <div className="stat">
-            <span>E1 影子链式净值</span>
-            <strong className={tone(stocks.chained_nav - 1)}>{number(stocks.chained_nav, 4)}</strong>
+            <span>短期波动分位 / 主动偏离</span>
+            <strong>
+              {vol?.historical ? `P${(vol.historical.percentile * 100).toFixed(1)}` : '—'}
+              {vol?.historical?.z_score != null ? ` (${vol.historical.z_score > 0 ? '+' : ''}${vol.historical.z_score.toFixed(1)}σ)` : ''}
+            </strong>
             <small>
-              同池 {number(stocks.chained_pool, 4)} · 沪深300 {number(stocks.chained_hs300, 4)}
+              {vol?.active_gap == null
+                ? '同期限历史对照'
+                : `相对静态基准 ${signed(vol.active_gap)} · ${vol.historical?.status_label || ''}`}
             </small>
           </div>
           <div className="stat">
-            <span>E1 第一期判读日</span>
-            <strong>{stocks.judgment_date || '—'}</strong>
-            <small>面板截至 {stocks.panel_date || '—'}（已持有 {stocks.sessions_held ?? '—'} 日）</small>
+            <span>E1 影子链式净值</span>
+            <strong className={tone(stocks.chained_nav - 1)}>{number(stocks.chained_nav, 4)}</strong>
+            <small>
+              同池 {number(stocks.chained_pool, 4)} · 判读日 {stocks.judgment_date || '—'}
+            </small>
           </div>
           <div className="stat">
             <span>试验账本总计</span>
@@ -1042,6 +1050,50 @@ export function DailyForwardPage({ fail }: { fail: Fail }) {
             <small>工作台自动记录 {trialsData?.workbench_total ?? 0} 条</small>
           </div>
         </div>
+
+        {vol && (vol.legs || []).length > 0 && (
+          <>
+            <h3 className="chart-title">
+              四腿短期波动与效率比 ER（{vol.window_label} · 历史 P5 = {vol.historical ? signed(vol.historical.p5) : '—'}）
+            </h3>
+            <div className="table-wrap" style={{ marginBottom: 18 }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>标的</th>
+                    <th>区间涨跌</th>
+                    <th>20 日年化波动</th>
+                    <th>近 1 年波动分位</th>
+                    <th>短长波比（10/60）</th>
+                    <th>效率比 ER</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {vol.legs.map((leg: Row) => (
+                    <tr key={leg.code}>
+                      <td>
+                        <span className="mono">{leg.code}</span> {leg.name}
+                      </td>
+                      <td className={tone(leg.ret)}>{signed(leg.ret)}</td>
+                      <td>{percent(leg.vol_20)}</td>
+                      <td>{leg.vol_pct == null ? '—' : `P${(leg.vol_pct * 100).toFixed(0)}`}</td>
+                      <td className={leg.vol_ratio != null && leg.vol_ratio >= 1.3 ? 'positive' : ''}>
+                        {leg.vol_ratio == null ? '—' : `${leg.vol_ratio.toFixed(2)}×`}
+                      </td>
+                      <td className="mono">{leg.er == null ? '—' : leg.er.toFixed(2)}</td>
+                      <td>
+                        <span className={'badge ' + (leg.er != null && leg.er < 0.2 ? 'warn-badge' : '')}>
+                          {leg.regime}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
 
         <h3 className="chart-title">计划任务最近运行（logs/jobs/history.tsv）</h3>
         <div className="table-wrap">
