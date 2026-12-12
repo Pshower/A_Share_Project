@@ -56,12 +56,37 @@ def write_stock_list(codes, path):
 CAPTURE_BUDGET = 5400
 
 
-def capture(codes, end, log=print):
-    """Download one clean capture of the pool and return its snapshot directory."""
-    # The default budget (6 s per code, ~30 min for the pool) assumes a healthy endpoint.  Since
-    # 2026-12-01 Sina answers in 1-5 s per request and the adaptive pacer backs off to 25 s on
-    # timeouts, so a full capture needs far longer; the nightly job has a two-hour limit.
-    result = download_history(codes, START, end, ["hfq"], allow_network=True, time_budget=CAPTURE_BUDGET)
+def find_resumable(codes, end, root=HISTORY_DIR):
+    """Latest partial snapshot for the exact same (sina, codes, START, end, hfq) request."""
+    wanted = dict(provider="sina", codes=list(codes), start_date=START, end_date=str(end), bases=["hfq"])
+    best = None
+    for path in Path(root).glob("h_*/manifest.json"):
+        try:
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if manifest.get("request") != wanted:
+            continue
+        ready = sum(1 for e in manifest.get("entries") or [] if e.get("status") == "ready")
+        if ready <= 0:
+            continue
+        key = (ready, manifest.get("created_at") or "")
+        if best is None or key > best[0]:
+            best = (key, manifest["id"], ready)
+    return (best[1], best[2]) if best else (None, 0)
+
+
+def capture(codes, end, log=print, resume_id="auto"):
+    """Download one clean capture of the pool (resuming any partial capture for the same end date)."""
+    reused = 0
+    if resume_id == "auto":
+        resume_id, reused = find_resumable(codes, end)
+        if resume_id:
+            log("resuming from partial snapshot %s (%d codes already ready)" % (resume_id, reused))
+    elif resume_id in (None, "", "none"):
+        resume_id = None
+    result = download_history(codes, START, end, ["hfq"], allow_network=True,
+                              resume_id=resume_id, time_budget=CAPTURE_BUDGET)
     identifier = result["id"]
     directory = HISTORY_DIR / identifier
     ready = [entry["code"] for entry in result["entries"] if entry["status"] == "ready"]
@@ -123,6 +148,7 @@ def main(argv=None):
     parser.add_argument("--end", default=str(date.today()), help="Last date to capture (YYYY-MM-DD).")
     parser.add_argument("--version", default=None, help="Dataset name; defaults to forward_pool_<end>.")
     parser.add_argument("--snapshot", default=None, help="Reuse an existing capture instead of downloading.")
+    parser.add_argument("--resume", default="auto", help="Resume snapshot id, 'auto' (default), or 'none'.")
     parser.add_argument("--keep", type=int, default=3, help="How many dated panels to keep; 0 keeps all.")
     args = parser.parse_args(argv)
     version = args.version or "forward_pool_%s" % args.end.replace("-", "")
@@ -134,7 +160,7 @@ def main(argv=None):
         ready = {e["code"] for e in manifest["entries"] if e["status"] == "ready"}
         missing = [code for code in codes if code not in ready]
     else:
-        directory, ready, missing = capture(codes, args.end)
+        directory, ready, missing = capture(codes, args.end, resume_id=args.resume)
     kept = [code for code in codes if code in ready]
     # A truncated capture must not cost the good panels: prune runs only after a build whose coverage
     # is high enough for the recorder to accept it (the recorder refuses below 90% as well).

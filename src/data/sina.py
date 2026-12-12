@@ -15,16 +15,26 @@ class Sina(Eastmoney):
     def __init__(self, root):
         super().__init__(root)
         self.limiter = AdaptivePacer(self.root / "data/online/providers/sina")
+        self._session = requests.Session()
 
     def history(self, code, start, end, basis):
+        import time
         import akshare as ak
         if basis not in {"hfq", "unadjusted"}:
             raise ValueError("Explicit Sina history basis required")
         original = requests.sessions.Session.request
+        paced = [False]
+
         def request(session, *args, **kwargs):
-            self.pace()
-            kwargs["timeout"] = (5, 12)
-            response = original(session, *args, **kwargs)
+            if not paced[0]:
+                self.pace()
+                paced[0] = True
+            else:
+                time.sleep(0.15)
+            # Sina klc_kl.js regularly takes 4-6 s and TLS handshakes can exceed 5 s in evening
+            # peaks; reuse one persistent keep-alive session and give both connect and read slack.
+            kwargs["timeout"] = (15, 25)
+            response = original(self._session, *args, **kwargs)
             response.raise_for_status()
             return response
         # Workers are serial; do not use this scoped SDK hook in concurrent threads.
@@ -42,10 +52,11 @@ class Sina(Eastmoney):
     def index_history(self, code, start, end):
         import akshare as ak
         original = requests.sessions.Session.request
+
         def request(session, *args, **kwargs):
             self.pace()
-            kwargs["timeout"] = (5, 12)
-            response = original(session, *args, **kwargs)
+            kwargs["timeout"] = (15, 25)
+            response = original(self._session, *args, **kwargs)
             response.raise_for_status()
             return response
         # Workers are serial; do not use this scoped SDK hook in concurrent threads.

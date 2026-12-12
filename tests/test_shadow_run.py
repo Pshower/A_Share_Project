@@ -174,3 +174,17 @@ def test_a_hold_row_still_records_todays_scores_and_rank_order(tmp_path, monkeyp
     assert set(second["score"]) == set(second["book"])          # every held name carries a score today
     scores = [second["score"][code] for code in second["book"]]
     assert scores == sorted(scores)
+
+
+def test_force_catchup_checks_panel_date_so_weekend_backfill_works(tmp_path, monkeypatch):
+    days = pd.bdate_range("2020-01-01", periods=10)
+    codes = ["000001", "000002", "000003"]
+    dataset = tmp_path / "toy"
+    monkeypatch.setattr(shadow_run, "STATE", tmp_path / "state.json")
+    monkeypatch.setattr(shadow_run, "LOG", tmp_path / "log.jsonl")
+    # Today (when=None) is a weekend (False), while panel date (when=Timestamp) is a trading day (True)
+    monkeypatch.setattr(trading_calendar, "is_trading_day", lambda when=None, **k: when is not None)
+    write_dataset(dataset, days, codes, upto=6)
+    assert shadow_run.run(force=False, dataset=dataset, log=lambda *_: None)["status"] == "nontrading"
+    forced = shadow_run.run(force=True, dataset=dataset, log=lambda *_: None)
+    assert forced["status"] == "decided" and forced["panel_date"] == str(days[5].date())

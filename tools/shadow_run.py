@@ -192,7 +192,9 @@ def shared_guards(codes, expected, state, latest, force=False):
                         % (len(codes), expected)))
     from tools import trading_calendar
     try:
-        trading = trading_calendar.is_trading_day()
+        # On normal scheduled runs check today; on explicit --force catch-up (e.g. a weekend
+        # backfill of Friday's panel) check that the panel's own date is a trading day.
+        trading = trading_calendar.is_trading_day(latest if force else None)
     except Exception:                                  # noqa: BLE001 - calendar is optional
         trading = True
     if not trading:

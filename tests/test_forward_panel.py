@@ -113,3 +113,23 @@ def test_prune_refuses_directories_that_are_not_forward_panels(tmp_path):
     (tmp_path / "research_v3").mkdir()
     forward_panel.prune(keep=0, root=tmp_path, log=lambda *_: None)
     assert (tmp_path / "research_v3").exists()
+
+
+def test_find_resumable_picks_partial_snapshot_with_most_ready_codes(tmp_path):
+    codes = ["600085", "002594", "000063"]
+    req = dict(provider="sina", codes=codes, start_date=forward_panel.START, end_date="2026-12-11", bases=["hfq"])
+    for sid, ready_n in (("h_small", 1), ("h_bigger", 2)):
+        d = tmp_path / sid
+        d.mkdir()
+        entries = [dict(code=c, basis="hfq", status="ready" if i < ready_n else "failed")
+                   for i, c in enumerate(codes)]
+        (d / "manifest.json").write_text(json.dumps(dict(id=sid, request=req, entries=entries)), encoding="utf-8")
+    # Different end date must be ignored
+    other = tmp_path / "h_other"
+    other.mkdir()
+    (other / "manifest.json").write_text(
+        json.dumps(dict(id="h_other", request=dict(req, end_date="2026-12-10"),
+                        entries=[dict(code=c, basis="hfq", status="ready") for c in codes])),
+        encoding="utf-8")
+    assert forward_panel.find_resumable(codes, "2026-12-11", root=tmp_path) == ("h_bigger", 2)
+    assert forward_panel.find_resumable(codes, "2026-12-09", root=tmp_path) == (None, 0)
