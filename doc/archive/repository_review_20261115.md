@@ -101,7 +101,7 @@
 
 ### 1.4 [P1] `tools/shadow_run.py` 中 `interval["sessions"]` 口径混淆与 `e1_state.json` 过渡期起点错位
 
-- **位置**：[`tools/shadow_run.py`](../tools/shadow_run.py) 第 225、244–247 行，[`reports/shadow/e1_state.json`](../reports/shadow/e1_state.json)，[`doc/shadow_cadence_20261114.md`](shadow_cadence_20261114.md) 第 32–35 行。
+- **位置**：[`tools/shadow_run.py`](../tools/shadow_run.py) 第 225、244–247 行，[`reports/shadow/e1_state.json`](../reports/shadow/e1_state.json)，[`doc/shadow_cadence_20261114.md`](../shadow_cadence_20261114.md) 第 32–35 行。
 - **现象与根因**：
   1. `interval` 记录的是相邻两次面板之间的单段收益（`from: state.get("last_panel_date")` 到 `to: str(latest.date())`，正常为 1 个交易日），但第 245 行把 `"sessions": sessions` 赋成了 `sessions_between(panel.index, state.get("entry_date"), latest)`（即自入场日 `entry_date` 起算的**累计持有交易日数** `sessions_held`），导致 `interval` 字典内 `from/to`（1 天）与 `sessions`（1~20 天）矛盾。
   2. `reports/shadow/e1_state.json` 当前保存的 `holdings` 是 **`2026-11-13` 日频重判后的 30 只名单**（相比 `11-10` 已换掉 18 只），但 `entry_date` 仍停留在 `"2026-11-10"`。这意味着：
@@ -188,7 +188,7 @@
 
 ### 3.1 [P0] `tools/archive_fund_flow.py` 跳过逻辑缺陷：用旧归档最大日期当目标日，导致周度任务永久空转
 
-- **位置**：[`tools/archive_fund_flow.py`](../tools/archive_fund_flow.py) 第 70–95 行；关联记录 [`doc/implementation_plan.md`](implementation_plan.md) 第 35–43 行。
+- **位置**：[`tools/archive_fund_flow.py`](../tools/archive_fund_flow.py) 第 70–95 行；关联记录 [`doc/implementation_plan.md`](../implementation_plan.md) 第 35–43 行。
 - **现象与根因**：
   `doc/implementation_plan.md` 记录了 `2026-11-14`（周六）资金流归档的异常现象：`requested 1,799 / fetched 2 / skipped 1,797 / failed 0 / rows_added 240 / rows_total 215,880 / last_date 2026-11-06`，并推测可能是东财数据源滞后 5 个交易日。
   核查代码与 `data/online/fund_flow/flow.parquet` 后确认，**真实原因是本地跳过条件写错了**：
@@ -253,7 +253,7 @@
      - 第 140–142 行：`npm --prefix web run test:unit` 与 `npm --prefix web run test:e2e`（`web/package.json` 中已无这两个脚本）；
      - 第 253–254 行：`python -B -m tools.tradability_ledger` 与 `python -B -m tools.derive_pit_availability`（工具已删除）。
      - **建议**：在文首增加与 `doc/README.md` 一致的分支范围说明，标注 `pit`/`macro`/`tradability_ledger` 及旧网页标签属 `research/supply-pressure` 分支，当前分支仅保留 `src.data.online` 与执行层工作台。
-  3. [`doc/cppi_strategy_20261109.md`](cppi_strategy_20261109.md) 第 102 行与 [`doc/etf_menu_20261110.md`](etf_menu_20261110.md) 第 161 行：
+  3. [`doc/cppi_strategy_20261109.md`](../cppi_strategy_20261109.md) 第 102 行与 [`doc/etf_menu_20261110.md`](../etf_menu_20261110.md) 第 161 行：
      - 文首已注明代码在分支裁剪时删除，但文末「复现」小节仍保留着未加说明的 `python -B -m tools.cppi_strategy` 和 `python -B -m tools.etf_menu`。
   4. **修改 `tools/doc_lint.py` 的建议**：
      将 `TOOL` 扩展为同时匹配 `r"\btools[./\\]([a-z0-9_]+)(?:\.py)?\b"`，并增加对 `r"\bpython(?:\.exe)?\s+(?:-B\s+)?-m\s+(src\.[a-z0-9_.]+)"` 的模块存在性检查；将 `LINK` 扩展为检查所有非 `http`/`#` 的本地相对文件链接。
@@ -261,16 +261,16 @@
 ### 4.2 [P1/P2] 现行文档间的数值口径冲突与链接错位
 
 1. **「暴跌当分红」bug 修复（`0fc04f0`，中位年化 `5.27% → 4.43%`）后的旧数字残留**：
-   - [`doc/README.md`](README.md) 第 32 行（`plan_sensitivity_20261114.md` 摘要）：仍写着「**本金 30 万~500 万中位年化 5.22%~5.31%**」，而 `plan_sensitivity_20261114.md` 第 1 节表内修正后实际为 **`4.39%~4.46%`**。
-   - [`doc/plan_sensitivity_20261114.md`](plan_sensitivity_20261114.md) 第 5 行仍写「与已公布的 **+5.3% 中位**可比」，第 44 行仍写「`5.57% 与 5.27% 的差落在里面`」，与同页第 1、2 节修正后的表格（`4.43%`、`4.48% 对 4.43%`）自相矛盾。
-   - [`doc/survivorship_20261114.md`](survivorship_20261114.md) 第 15、18、80 行（及 `doc/README.md` 第 45 行）、[`doc/ppo_value_20261114.md`](ppo_value_20261114.md) 第 54 行：仍引用旧数字 `+5.3%` / `+5.27%/年`，应统一加注或更新为修正后的 `+4.43%`（日检查）/ `+4.60%`（月检查）。
+   - [`doc/README.md`](../README.md) 第 32 行（`plan_sensitivity_20261114.md` 摘要）：仍写着「**本金 30 万~500 万中位年化 5.22%~5.31%**」，而 `plan_sensitivity_20261114.md` 第 1 节表内修正后实际为 **`4.39%~4.46%`**。
+   - [`doc/plan_sensitivity_20261114.md`](../plan_sensitivity_20261114.md) 第 5 行仍写「与已公布的 **+5.3% 中位**可比」，第 44 行仍写「`5.57% 与 5.27% 的差落在里面`」，与同页第 1、2 节修正后的表格（`4.43%`、`4.48% 对 4.43%`）自相矛盾。
+   - [`doc/survivorship_20261114.md`](../survivorship_20261114.md) 第 15、18、80 行（及 `doc/README.md` 第 45 行）、[`doc/ppo_value_20261114.md`](../ppo_value_20261114.md) 第 54 行：仍引用旧数字 `+5.3%` / `+5.27%/年`，应统一加注或更新为修正后的 `+4.43%`（日检查）/ `+4.60%`（月检查）。
    - [`doc/roadmap_20261114.md`](roadmap_20261114.md) 第 52 行：仍写「`final_plan` 说『当前环境预期 +4.9%~+6.6%』」（`final_plan` 已修正为 `+4.4%~+4.6%`）；且第 1.1 节（影子对照基准）与第 1.2 节（每日备份 `tools/backup.py`）已在 11-14 当天实现上线，文档仍标为待做。
 2. **错误或已删除的文件链接**：
-   - [`doc/implementation_plan.md`](implementation_plan.md) 第 18 行：`[`reports/pruned_20261114.txt`](../reports/pruned_20261114.txt)`——该文件已在提交 `a3b80e9` 中删除（见 `reports/README.md` 第 17 行）。
-   - [`doc/implementation_plan.md`](implementation_plan.md) 第 19、284、307 行、[`doc/ppo_value_20261114.md`](ppo_value_20261114.md) 第 8 行、[`doc/repository_cleanup_20261114.md`](repository_cleanup_20261114.md) 第 14、82 行：文字写 `[`reports/README.md`](README.md)` 或 `[本地产物目录](README.md)`，在 `doc/` 目录下 `(README.md)` 实际指向的是 `doc/README.md`，应改为 `(../reports/README.md)`。
-3. **[`pipeline.md`](../pipeline.md) 工具清单与实际目录不同步**：
+   - [`doc/implementation_plan.md`](../implementation_plan.md) 第 18 行：`[`reports/pruned_20261114.txt`](../reports/pruned_20261114.txt)`——该文件已在提交 `a3b80e9` 中删除（见 `reports/README.md` 第 17 行）。
+   - [`doc/implementation_plan.md`](../implementation_plan.md) 第 19、284、307 行、[`doc/ppo_value_20261114.md`](../ppo_value_20261114.md) 第 8 行、[`doc/repository_cleanup_20261114.md`](repository_cleanup_20261114.md) 第 14、82 行：文字写 `[`reports/README.md`](../README.md)` 或 `[本地产物目录](../README.md)`，在 `doc/` 目录下 `(README.md)` 实际指向的是 `doc/README.md`，应改为 `(../reports/README.md)`。
+3. **[`pipeline.md`](../../pipeline.md) 工具清单与实际目录不同步**：
    - `pipeline.md` 第 18、27、33–36 行写「研究侧的读数工具只有一个还在活跃：`tools/market_leverage.py`」「`tools/`：执行层 5 个、影子 2 个、研究 2 个、支撑 1 个」（仅列 10 个工具）；实际 `tools/` 下共有 **20 个 Python 工具**（含 `backup.py`、`doc_lint.py`、`e1_rule.py`、`e1_topk.py`、`etf_premium.py`、`plan_sensitivity.py`、`survivorship.py`、`data_catalog.py`、`data_scorecard.py`、`archive_fund_flow.py`）。
-4. **[`doc/implementation_plan.md`](implementation_plan.md) 首尾状态撕裂**：
+4. **[`doc/implementation_plan.md`](../implementation_plan.md) 首尾状态撕裂**：
    - 文件顶部（第 1–194 行）已更新至 `2026-11-14`（执行层三本账、S2 影子运行、两融市场杠杆关闭、11.94 GB 误删事故），但：
      - 第 88–90 行「2026-11-14：仓库清理」仍写着「`reports/runs/` 一个没动；保留 810 个 `model.zip`」，未加批注说明同日稍晚该目录已被误删清空；
      - 第 579–662 行「阶段范围与剩余任务」「下一步优先级」「维护与验证规则」仍完全停留在 **2026-11-08**（例如把早已跑完并关闭的 E1 列为「下一步唯一实验」、把离线测试数记为 `2731 passed` 而非当前分支的 `207 passed`、把已删除的 `src.backtest.run` 和 `src.training.train` 列为默认验证命令）。
@@ -499,7 +499,7 @@ GET /api/recommend/unified?book=../../doc -> HTTP 500
 
 ##### 2.1 [P0] 修复 `tools/feature_audit.py` 误用 Z-score `close` 相除算收益率及 `doc/feature_audit_20261115.md` 表格错位
 
-- **位置**：[`tools/feature_audit.py`](../tools/feature_audit.py) 第 27、32、110–145 行；[`reports/runs/feature_audit/price_ic.csv`](../reports/runs/feature_audit/price_ic.csv) 第 1–38 行；[`doc/feature_audit_20261115.md`](feature_audit_20261115.md) 第 28–46 行。
+- **位置**：[`tools/feature_audit.py`](../tools/feature_audit.py) 第 27、32、110–145 行；[`reports/runs/feature_audit/price_ic.csv`](../reports/runs/feature_audit/price_ic.csv) 第 1–38 行；[`doc/feature_audit_20261115.md`](../feature_audit_20261115.md) 第 28–46 行。
 - **实证验证**：
   - `data/clean/all_stocks_features.parquet` 是 2026-07-01 的早期遗留文件，其中连 `股票代码`（如 `0.724061`）和 `close`（如 `-0.006905`）都被做了均值 0、标准差 1 的 Z-score 标准化（见 `reports/runs/feature_audit/price_profiles.csv` 全部 `std = 1.0`、`mean = 0.0`）。
   - `feature_audit.cross_sectional_ic()` 执行 `forward = close.shift(-horizon) / close - 1.0`，用含负数的 Z-score 相除，导致 1 日 `return` 的截面秩 IC 从真实的 **`-0.0283`（强反转）** 变成了 **`+0.0095`（假动量）**，且 `price_ic.csv` 把 `股票代码`、`open`、`close`、`ma_5..60` 等 12 个非特征列也算进了「32 个量价特征」。
@@ -510,7 +510,7 @@ GET /api/recommend/unified?book=../../doc -> HTTP 500
 
 ##### 2.2 [P0] 修复 `tools/fund_vehicles.py` 与 `tools/plan_backtest.py` 中漏记的两处 ETF 除权/折算事件，更正 v5 载体结论
 
-- **位置**：[`tools/fund_vehicles.py`](../tools/fund_vehicles.py) 第 57–75 行、[`tools/plan_backtest.py`](../tools/plan_backtest.py) 第 60–91、110–136 行、[`doc/fund_vehicles_20261115.md`](fund_vehicles_20261115.md)、[`doc/unified_strategy_final_20261115.md`](unified_strategy_final_20261115.md)。
+- **位置**：[`tools/fund_vehicles.py`](../tools/fund_vehicles.py) 第 57–75 行、[`tools/plan_backtest.py`](../tools/plan_backtest.py) 第 60–91、110–136 行、[`doc/fund_vehicles_20261115.md`](../fund_vehicles_20261115.md)、[`doc/unified_strategy_final_20261115.md`](../unified_strategy_final_20261115.md)。
 - **实证验证**：
   新浪 `fund_etf_dividend_sina` 接口存在两处历史数据缺失：
   1. **`159919`（嘉实沪深300ETF）**：接口仅返回 2020 年以后的 5 次分红，漏掉了 **`2019-01-14`** 的除息（`2019-01-11` 停牌半日，`2019-01-14` 收盘从 `3.408` 跌至 `3.064`，单日 `-10.09%`，而当日沪深300指数仅 `-0.10%`）。这单日 `-10.09%` 的未入账除息在 14.4 年里造成了 `-0.73pp/年` 的假落后。**补齐该笔 `0.344` 元除息后，`159919` 年化为 `5.12%`，对指数差为 `-0.23pp/年`（跟踪误差 `2.11pp`），反而优于 `510300` 的 `-0.42pp/年`；在分红完整的 2019-01-15 至今回看，`159919`（`+5.43%`）也略高于 `510300`（`+5.32%`）。**
@@ -552,7 +552,7 @@ GET /api/recommend/unified?book=../../doc -> HTTP 500
 
 ##### 3.3 [P2] 启用 `tools/doc_lint.py` 中未调用的 `COMMAND` 正则并修正三处文档笔误
 
-- **位置**：[`tools/doc_lint.py`](../tools/doc_lint.py) 第 28、65–75 行；[`doc/daily_recommendation_20261115.md`](daily_recommendation_20261115.md) 第 44–46 行；[`pipeline.md`](../pipeline.md) 第 18、27、33–36、89–95 行；[`doc/implementation_plan.md`](implementation_plan.md) 第 18–19、579–662 行。
+- **位置**：[`tools/doc_lint.py`](../tools/doc_lint.py) 第 28、65–75 行；[`doc/daily_recommendation_20261115.md`](../daily_recommendation_20261115.md) 第 44–46 行；[`pipeline.md`](../../pipeline.md) 第 18、27、33–36、89–95 行；[`doc/implementation_plan.md`](../implementation_plan.md) 第 18–19、579–662 行。
 - **修改建议**：
   1. 在 `tools/doc_lint.py::check_tools` 第 71 行将 `for name in TOOL.findall(line):` 改为 `for name in TOOL.findall(line) + COMMAND.findall(line):`（让第 28 行已定义的 `COMMAND` 真正生效），并清理被检出的 4 处失效命令引用；
   2. 修正 `doc/daily_recommendation_20261115.md` 第 44–46 行表格中 `live` 的「风险腿目标」（应为 **`59.84%`**，误写成 `paper` 的 `55.49%`）与「偏离」（应为 **`−0.09%`**，误写成 `−4.44%`），同步修正 `doc/README.md` 第 50 行摘要；

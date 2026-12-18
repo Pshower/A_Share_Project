@@ -263,7 +263,7 @@ loss = PPO_clipped_loss + vf_coef * value_MSE + entropy_term
 ## 主要证据入口
 
 - 项目 Pipeline与[实施进度](../implementation_plan.md)：数据流、已实现边界及历轮状态。
-- [本地研究流程](../research_workflow.md)与[交易环境](trading_environment.md)：加工、执行和账户契约。
+- [本地研究流程](research_workflow.md)与[交易环境](trading_environment.md)：加工、执行和账户契约。
 - 最新详细报告与摘要：完整因子统计、资源、轨迹诊断与事故记录。
 - [最新机器汇总](../reports/runs/ppo_priority_rank_20261011_16k/study_summary.json)、[对照图](../reports/runs/ppo_priority_rank_20261011_16k/comparison.png)、[模型索引](../reports/runs/ppo_priority_rank_20261011_16k/model_index.csv)：本地冻结产物。
 

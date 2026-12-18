@@ -1,10 +1,10 @@
 # 本地数据与基线回测
 
-更新日期：2026-09-25。本文负责数据与基线的运行方式；当前阶段状态及最新验收统一见 [实施进度](implementation_plan.md)，完整入口见 [文档索引](README.md)。PPO 的命令单独维护在 PPO 运行说明。
+更新日期：2026-09-25。本文负责数据与基线的运行方式；当前阶段状态及最新验收统一见 [实施进度](../implementation_plan.md)，完整入口见 [文档索引](../README.md)。PPO 的命令单独维护在 PPO 运行说明。
 
 ## 一条命令运行
 
-在仓库根目录执行；当前主环境为 Conda `AShareGPU`，需要复现旧 CPU 结果时使用 `Graduate`。环境安装见 [GPU 配置](archive/gpu_environment.md)。
+在仓库根目录执行；当前主环境为 Conda `AShareGPU`，需要复现旧 CPU 结果时使用 `Graduate`。环境安装见 [GPU 配置](gpu_environment.md)。
 
 ```powershell
 python -B -m src.backtest.run --config configs/research.json
@@ -68,7 +68,7 @@ python -B -m src.data.check_missing_shares --data data/clean/research_v3
 python -B -m pytest -q -p no:cacheprovider
 ```
 
-网络集成测试默认排除；其余测试由夹具禁止建立网络连接。数据/基线测试覆盖未来数据扰动、非训练股票扰动、缺失值及价格分离、公司行为记账、基线调仓时点、指标定义和重复运行一致性；完整命令还会执行 PPO 无训练检查。测试数量及本地回归结果只在 [实施进度](implementation_plan.md) 中维护。
+网络集成测试默认排除；其余测试由夹具禁止建立网络连接。数据/基线测试覆盖未来数据扰动、非训练股票扰动、缺失值及价格分离、公司行为记账、基线调仓时点、指标定义和重复运行一致性；完整命令还会执行 PPO 无训练检查。测试数量及本地回归结果只在 [实施进度](../implementation_plan.md) 中维护。
 
 ## 尚需外部数据
 

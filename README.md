@@ -5,9 +5,10 @@
 
 - 结论（一页）：[doc/conclusions_20261128.md](doc/conclusions_20261128.md)
 - 负面结果报告：[doc/negative_results_20261128.md](doc/negative_results_20261128.md)
+- 现行研究计划：[doc/research_plan_20261214.md](doc/research_plan_20261214.md)
 - 架构与不变量：[pipeline.md](pipeline.md)　文档索引：[doc/README.md](doc/README.md)
 
-## 现状（2026-11-28）
+## 现状（2026-12-13）
 
 > **调度已改为 Windows 任务计划程序的固定命令，模型不再触发任何写账本的任务**（`ops/register_tasks.ps1`、`ops/run_job.ps1`）。
 > 起因：原先由外部代理调度器（`schedule-…` 条目）提示模型执行，2026-11-20 之后静默停摆，11-23 ~ 11-27 五个交易日没有任何记录。
@@ -15,15 +16,15 @@
 
 | 账本 / 任务 | 状态 | 下一个节点 |
 | --- | --- | --- |
-| paper（模型自动落账） | 11-20 净值 962,315.83，回撤 −3.77% | `AShare-Daily` 交易日 21:30 |
+| paper（模型自动落账） | 12-11 净值 975,224.11，累计 −2.48%，回撤 −2.48%（最差 −3.77%） | `AShare-Daily` 交易日 21:30 |
 | live | **不建仓**（用户决定，2026-11-28）；1,000,000 现金，不再每日出建议 | 需要时手动 `daily_ops --accounts live,paper` |
 | backtest | 封口件（`sealed`），只能重跑导出 | — |
-| E1 影子主书 | 20 日一判，入场 11-13；断档不影响判读 | `AShare-E1Shadow` 交易日 20:00，**2026-12-11 第一期判读**（链式净值 − 同池等权 > 0，否则关闭），任务 12-12 到期 |
+| E1 影子主书 | **2026-12-11 第一期未通过并已关闭**（链式 −2.90% vs 同池等权 −0.22%，差 −2.68pp；[判读](doc/shadow_cadence_20261114.md)） | `AShare-E1Shadow` 已于 12-12 到期，不再续期 |
 | 四变体 A/B/C/D | **2026-11-28 停止记录**（截止 11-20） | 规则冻结，可按原规则一次性重算（[追记](doc/shadow_variants_20261118.md)） |
 | 配置影子 fixed6040 / minvar / cvar | **2026-11-28 停止记录**（只有开立行） | 同上（[追记](doc/shadow_alloc_20261123.md)） |
 | 备份 | `AShare-Backup` 交易日 22:00 | — |
 | 周六资金流归档 | 2026-11-28 停止 | — |
-| 交易日历 | 数据源只到 2026-12-31 | 年底前需要新日历，否则每日链会 raise |
+| 交易日历 | 数据源截至 2026-12-31（12-13 复测） | 年底前自动重试，12-28 周复查，否则每日链会 raise |
 
 运行记录：`logs/jobs/<任务>/<日期>.log`；失败时弹 Windows 通知并追加 `logs/jobs/FAILED.txt`；`logs/jobs/history.tsv` 每次运行一行。
 
@@ -51,7 +52,7 @@ $py = 'D:\ProgramFiles\Anaconda3\envs\AShareGPU\python.exe'   # PATH 上的 pyth
 & $py -B -m tools.daily_ops --accounts paper    # 每日链（计划任务 21:30 跑的就是这条），只出信号
 & $py -B -m tools.backup --verify               # 备份核验
 & $py -B -m tools.doc_lint                      # 文档自检
-cd web; npm run build; cd ..; & $py -B -m src.web.serve   # 工作台 http://127.0.0.1:8765 ：数据展示（目录/K 线/下载）+ 执行记录（策略总览等）
+cd web; npm run build; cd ..; & $py -B -m src.web.serve   # 工作台 http://127.0.0.1:8765 ：数据展示 / 特征工程 / 投资策略 / 策略比较 / 执行记录（P0–P5 已交付）
 
 # 固定任务：注册 / 查看 / 移除（不需要管理员，按当前用户、登录时运行）
 powershell -NoProfile -ExecutionPolicy Bypass -File ops\register_tasks.ps1
@@ -67,7 +68,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ops\run_job.ps1 -Job daily  
 ## 已知问题
 
 1. 原代理调度器的旧条目须手动停用（见上）。计划任务只在登录时运行；电脑关机或睡眠错过的时点不补跑。
-2. 远端仓库是**公开**的，11-20 的推送把三本执行账与影子账一并公开了（[架构审查](doc/architecture_review_20261120.md) §7 第 5 条）；是否改私有由你决定。
+2. 远端仓库是**公开**的，11-20 的推送把三本执行账与影子账一并公开了（[架构审查](doc/archive/architecture_review_20261120.md) §7 第 5 条）；是否改私有由你决定。
 3. 样本外只剩前向：R 段被 9 月训练消耗，P 段（2026-07 起）已被触碰。
 4. `data/`（约 8 GB）不入 Git，只有不可重算的账本与影子记录在 Git 和每日备份里。
 

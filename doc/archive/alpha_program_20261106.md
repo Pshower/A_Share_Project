@@ -18,7 +18,7 @@
 
 ## 2. 算术结论
 
-工具 `tools/alpha_budget.py`，产物 `reports/runs/alpha_budget/`。规则见 [research_workflow](../research_workflow.md)。下面的年化与回撤已用独立脚本直接从指数 CSV 复算，与工具输出一致。
+工具 `tools/alpha_budget.py`，产物 `reports/runs/alpha_budget/`。规则见 [research_workflow](research_workflow.md)。下面的年化与回撤已用独立脚本直接从指数 CSV 复算，与工具输出一致。
 
 ### 2.1 定仓不能改善风险调整后收益
 
