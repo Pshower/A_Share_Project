@@ -1,0 +1,61 @@
+{
+  "id": "s_7ff1be7dec",
+  "spec": {
+    "name": "CPPI 倍数 5（示例）",
+    "kind": "allocation",
+    "family": "cppi_four_legs",
+    "convention": "plan",
+    "note": "楼层 0.90 × 峰值、倍数 6、不交易带 5%；风险腿 25/25/50，安全腿国债；每天检查。出处 doc/plan_backtest_20261112.md",
+    "universe": {
+      "codes": [
+        "510300",
+        "510500",
+        "513500",
+        "511010"
+      ]
+    },
+    "signal": {
+      "type": "static",
+      "weights": {}
+    },
+    "overlay": {
+      "type": "cppi",
+      "floor": 0.9,
+      "multiplier": 5.0,
+      "band": 0.05,
+      "risky": {
+        "510300": 0.25,
+        "510500": 0.25,
+        "513500": 0.5
+      },
+      "safe": "511010"
+    },
+    "rebalance": {
+      "daily": true
+    },
+    "trading": {
+      "fidelity": "share",
+      "execution": "close",
+      "lot": 100,
+      "commission": 0.0003,
+      "min_commission": 5.0,
+      "sell_tax": 0.0005,
+      "slippage": 0.001,
+      "cost_per_side": 0.0013
+    },
+    "capital": 1000000.0,
+    "reference": {
+      "start": "2016-01-04",
+      "end": "2026-11-11",
+      "sweep": "monthly_starts",
+      "published": {
+        "cagr_median": 0.0443,
+        "drawdown_worst": -0.0824,
+        "share_over_target": 0.039
+      }
+    },
+    "include_manual_payouts": false
+  },
+  "copied_from": "cppi_four_legs",
+  "saved_at": "2026-12-03T16:15:03.381914+00:00"
+}
