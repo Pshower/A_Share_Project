@@ -181,8 +181,9 @@ def test_a_failed_mark_rolls_the_fills_back(tmp_path, monkeypatch):
     monkeypatch.setattr(daily.ledger, "SNAPSHOTS", tmp_path / "paper" / "snapshots.jsonl")
     monkeypatch.setattr(daily.ledger, "mark",
                         lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("mark failed")))
+    monkeypatch.setattr("tools.trading_calendar.is_trading_day", lambda *args, **kwargs: False)   # staleness is not what this test checks
     with pytest.raises(RuntimeError, match="mark failed"):
-        daily.apply(result)
+        daily.apply(result, max_age_days=None)
     assert trades.read_text(encoding="utf-8") == before
 
 

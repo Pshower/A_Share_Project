@@ -31,6 +31,7 @@ OUTPUT = PROJECT_ROOT / "reports" / "runs" / "etf_premium"
 CODE = "513500"
 SHARE_OF_NAV = 0.30           # 513500's target weight in the plan
 THRESHOLDS = (0.01, 0.02, 0.03, 0.05, 0.08)
+CACHE_COLUMNS = ["date", "close", "nav", "premium"]
 
 
 def nav_history(code=CODE, url=None):
@@ -96,30 +97,45 @@ def premium(close, nav, drop_splits=True):
     return joined
 
 
-def refresh_cache(code: str = CODE, online: Path | None = None, nav=None, close=None,
-                  keep: int = 60) -> dict:
-    """Fetch both published sides, compute the premium, cache the tail atomically.
+def refresh_cache(code: str = CODE, online: Path | None = None, nav=None, close=None) -> dict:
+    """Fetch both published sides, compute the premium, and append unseen dates atomically.
+
+    Append-only as of 2026-12-19: a cached date is never rewritten or dropped.  The old 60-row
+    tail silently discarded the calibration overlap that ``doc/research_plan_20261214.md`` A1-Q
+    needs.  Any date upstream has that the cache lacks gets added, including earlier dates, so
+    the first run backfills the full history; upstream revisions to already-cached dates are
+    counted in ``revised_ignored`` and not applied.
 
     ``daily_allocation.recommendation`` is offline by rule, so this is the one networked step
     that feeds its circuit breaker: the daily job calls it before advising, and the breaker
-    always speaks with the cache's own date, never with a number it cannot date.  Split days
-    are dropped exactly as in the study; ``nav``/``close`` are injectable so tests never need
-    the network.
+    always speaks with the cache's own dated reading.  Split days are dropped exactly as in the
+    study; ``nav``/``close`` are injectable so tests never need the network.
     """
     close = close_series(code) if close is None else close
     nav = nav_history(code) if nav is None else nav
-    frame = premium(close, nav)
-    tail = frame.tail(int(keep)).reset_index().rename(columns={"index": "date"})
-    tail["date"] = tail["date"].dt.strftime("%Y-%m-%d")
+    fresh = premium(close, nav).reset_index().rename(columns={"index": "date"})
+    fresh["date"] = pd.to_datetime(fresh["date"]).dt.strftime("%Y-%m-%d")
+    fresh = fresh[CACHE_COLUMNS]
     path = Path(online or ONLINE) / "fund" / ("premium_%s.csv" % code)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    tail.to_csv(temporary, index=False, columns=["date", "close", "nav", "premium"])
-    os.replace(temporary, path)
-    latest = frame.iloc[-1]
-    return dict(code=code, date=str(frame.index[-1].date()), close=float(latest["close"]),
+    if path.exists():
+        cached = pd.read_csv(path, dtype={"date": str})[CACHE_COLUMNS]
+    else:
+        cached = fresh.iloc[0:0]
+    known = set(cached["date"])
+    added = fresh.loc[~fresh["date"].isin(known)]
+    overlap = fresh.loc[fresh["date"].isin(known)].merge(cached, on="date", suffixes=("", "_cached"))
+    revised = int((overlap["premium"] - overlap["premium_cached"]).abs().gt(1e-8).sum())
+    merged = added if cached.empty else pd.concat([cached, added], ignore_index=True)
+    merged = merged.sort_values("date").reset_index(drop=True)
+    if len(added) or not path.exists():
+        temporary = path.with_name(path.name + ".tmp")
+        merged.to_csv(temporary, index=False, columns=CACHE_COLUMNS)
+        os.replace(temporary, path)
+    latest = merged.iloc[-1]
+    return dict(code=code, date=str(latest["date"]), close=float(latest["close"]),
                 nav=float(latest["nav"]), premium=float(latest["premium"]),
-                rows_cached=int(len(tail)))
+                rows_cached=int(len(merged)), rows_added=int(len(added)), revised_ignored=revised)
 
 
 def entry_cost(frame, threshold=0.03, hold_sessions=20):

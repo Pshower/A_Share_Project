@@ -70,13 +70,75 @@ def test_refresh_cache_writes_the_dated_tail_and_reports_the_latest(tmp_path):
     index = pd.bdate_range("2026-10-01", periods=10)
     close = pd.Series(np.full(10, 2.253), index=index)
     nav = pd.Series(np.full(10, 2.0), index=index)
-    out = etf_premium.refresh_cache(online=tmp_path, nav=nav, close=close, keep=5)
+    out = etf_premium.refresh_cache(online=tmp_path, nav=nav, close=close)
     assert out["premium"] == pytest.approx(2.253 / 2.0 - 1.0)
     assert out["date"] == str(index[-1].date())
-    assert out["rows_cached"] == 5
+    assert out["rows_cached"] == 10
+    assert out["rows_added"] == 10
     cached = pd.read_csv(tmp_path / "fund" / "premium_513500.csv")
     assert list(cached.columns) == ["date", "close", "nav", "premium"]
-    assert len(cached) == 5
+    assert len(cached) == 10
     assert cached["date"].iloc[-1] == str(index[-1].date())
     # No temporary file survives the atomic swap.
     assert not (tmp_path / "fund" / "premium_513500.csv.tmp").exists()
+
+
+def test_refresh_cache_appends_new_dates_and_never_rewrites_cached_ones(tmp_path):
+    index = pd.bdate_range("2026-10-01", periods=12)
+    close_1 = pd.Series(np.full(10, 2.253), index=index[:10])
+    nav_1 = pd.Series(np.full(10, 2.0), index=index[:10])
+    etf_premium.refresh_cache(online=tmp_path, nav=nav_1, close=close_1)
+
+    close_2 = pd.Series(np.full(12, 2.253), index=index)
+    nav_2 = pd.Series(np.full(12, 2.1), index=index)
+    out = etf_premium.refresh_cache(online=tmp_path, nav=nav_2, close=close_2)
+
+    assert out["rows_added"] == 2
+    assert out["revised_ignored"] == 10
+    assert out["rows_cached"] == 12
+    cached = pd.read_csv(tmp_path / "fund" / "premium_513500.csv")
+    assert len(cached) == 12
+    assert cached["premium"].iloc[:10].tolist() == pytest.approx([2.253 / 2.0 - 1.0] * 10)
+    assert cached["premium"].iloc[10:].tolist() == pytest.approx([2.253 / 2.1 - 1.0] * 2)
+
+
+def test_refresh_cache_backfills_earlier_dates_in_order(tmp_path):
+    index = pd.bdate_range("2026-10-01", periods=10)
+    close = pd.Series(np.full(10, 2.2), index=index)
+    nav = pd.Series(np.full(10, 2.0), index=index)
+    etf_premium.refresh_cache(online=tmp_path, nav=nav.iloc[7:], close=close.iloc[7:])
+
+    out = etf_premium.refresh_cache(online=tmp_path, nav=nav, close=close)
+    assert out["rows_added"] == 7
+    assert out["rows_cached"] == 10
+    assert out["date"] == str(index[-1].date())
+    cached = pd.read_csv(tmp_path / "fund" / "premium_513500.csv")
+    assert len(cached) == 10
+    assert cached["date"].tolist() == sorted(cached["date"].tolist())
+    assert cached["date"].is_unique
+
+
+def test_refresh_cache_keeps_rows_the_upstream_no_longer_returns(tmp_path):
+    index = pd.bdate_range("2026-10-01", periods=11)
+    close = pd.Series(np.full(11, 2.2), index=index)
+    nav = pd.Series(np.full(11, 2.0), index=index)
+    etf_premium.refresh_cache(online=tmp_path, nav=nav.iloc[:10], close=close.iloc[:10])
+
+    out = etf_premium.refresh_cache(online=tmp_path, nav=nav.iloc[6:], close=close.iloc[6:])
+    assert out["rows_added"] == 1
+    assert out["rows_cached"] == 11
+    cached = pd.read_csv(tmp_path / "fund" / "premium_513500.csv")
+    assert len(cached) == 11
+
+
+def test_refresh_cache_without_new_dates_leaves_the_file_untouched(tmp_path):
+    index = pd.bdate_range("2026-10-01", periods=10)
+    close = pd.Series(np.full(10, 2.2), index=index)
+    nav = pd.Series(np.full(10, 2.0), index=index)
+    etf_premium.refresh_cache(online=tmp_path, nav=nav, close=close)
+    path = tmp_path / "fund" / "premium_513500.csv"
+    mtime_before = path.stat().st_mtime_ns
+
+    out = etf_premium.refresh_cache(online=tmp_path, nav=nav, close=close)
+    assert out["rows_added"] == 0
+    assert path.stat().st_mtime_ns == mtime_before

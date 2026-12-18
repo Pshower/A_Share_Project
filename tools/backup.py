@@ -28,6 +28,7 @@ SOURCES = (
     "configs",
     "data/stock_list",
     "reports/runs",
+    "data/online/fund/premium_513500.csv",  # append-only since 2026-12-19; data/online is not in Git
 )
 KEEP = 30
 
